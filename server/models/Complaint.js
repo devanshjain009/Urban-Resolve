@@ -176,6 +176,13 @@ const complaintSchema = new mongoose.Schema(
       comments: String,
       submittedAt: Date,
     },
+    supporters: {
+      type: [{
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'User'
+      }],
+      default: []
+    }
   },
   {
     timestamps: true,
