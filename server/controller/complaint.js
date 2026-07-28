@@ -5,6 +5,8 @@ const mongoose = require("mongoose");
 const  {Complaint}  = require("../models/Complaint");
 const User = require("../models/user.model");
 const { createNotification } = require('./notification.controller');
+const { SimpleTfIdf, getDistanceInMeters } = require("../utils/similarity");
+const geminiService = require("../services/geminiService");
 // =====================
 // 🧠 Profession Mapping
 // =====================
@@ -154,6 +156,16 @@ exports.createComplaint = async (req, res) => {
     if (req.file) {
       const imagePath = `/uploads/complaints/${req.file.filename}`;
       complaint.attachments = [imagePath];
+    } else if (req.body.attachments) {
+      let atts = req.body.attachments;
+      if (typeof atts === 'string') {
+        try {
+          atts = JSON.parse(atts);
+        } catch (e) {
+          atts = [atts];
+        }
+      }
+      complaint.attachments = Array.isArray(atts) ? atts : [atts];
     }
 
     await complaint.save();
@@ -540,5 +552,160 @@ exports.exportComplaintsToCSV = async (req, res) => {
   } catch (err) {
     console.error("❌ Error exporting complaints:", err);
     res.status(500).json({ message: "Failed to export complaints", error: err.message });
+  }
+};
+
+// ============================================================
+// 🔍 Check Duplicates (Geo-Temporal + Semantic Similarity)
+// ============================================================
+exports.checkDuplicates = async (req, res) => {
+  try {
+    const { title, description, type, location } = req.body;
+
+    if (!title || !description || !type || !location) {
+      return res.status(400).json({ message: "Missing required fields for duplicate check." });
+    }
+
+    let coordinates = location.coordinates?.coordinates;
+    if (!coordinates || coordinates.length < 2) {
+      return res.status(400).json({ message: "Invalid location coordinates." });
+    }
+
+    const [longitude, latitude] = coordinates;
+
+    // 1. Find active complaints:
+    // - Within 300m radius of given coordinates
+    // - Matches specified type
+    // - Created in last 30 days
+    // - Active status (OPEN, IN_PROGRESS, ESCALATED)
+    const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+    const activeStatuses = ["OPEN", "IN_PROGRESS", "ESCALATED"];
+
+    const candidates = await Complaint.find({
+      type,
+      status: { $in: activeStatuses },
+      createdAt: { $gte: thirtyDaysAgo },
+      "location.coordinates": {
+        $nearSphere: {
+          $geometry: {
+            type: "Point",
+            coordinates: [longitude, latitude]
+          },
+          $maxDistance: 300 // 300 meters
+        }
+      }
+    });
+
+    if (candidates.length === 0) {
+      return res.status(200).json({ duplicates: [] });
+    }
+
+    // 2. Compute text similarity on combined Title + Description
+    const queryText = `${title} ${description}`;
+    const candidateTexts = candidates.map(c => `${c.title} ${c.description}`);
+
+    const tfidf = new SimpleTfIdf([...candidateTexts, queryText]);
+    const queryVector = tfidf.vectorize(queryText);
+
+    const duplicates = candidates.map((c, index) => {
+      const candidateVector = tfidf.vectorize(candidateTexts[index]);
+      const similarity = tfidf.cosineSimilarity(queryVector, candidateVector);
+
+      // Compute exact distance in meters
+      const cCoords = c.location?.coordinates?.coordinates;
+      let distanceMeters = 0;
+      if (cCoords && cCoords.length === 2) {
+        distanceMeters = getDistanceInMeters(latitude, longitude, cCoords[1], cCoords[0]);
+      }
+
+      return {
+        id: c._id,
+        title: c.title,
+        status: c.status,
+        distance: `${Math.round(distanceMeters)} m`,
+        similarity: parseFloat(similarity.toFixed(2)),
+        supporters: c.supporters ? c.supporters.length : 0
+      };
+    })
+    .filter(item => item.similarity > 0.75) // Only keep items with similarity > 0.75
+    .sort((a, b) => b.similarity - a.similarity) // Sort by descending similarity
+    .slice(0, 3); // Take top 3 matches
+
+    res.status(200).json({ duplicates });
+  } catch (error) {
+    console.error("❌ Error checking duplicate complaints:", error);
+    res.status(500).json({ message: "Failed to check duplicates", error: error.message });
+  }
+};
+
+// ============================================================
+// ➕ Support an existing Complaint
+// ============================================================
+exports.supportComplaint = async (req, res) => {
+  try {
+    const complaintId = req.params.id;
+    const userId = req.user._id;
+
+    const complaint = await Complaint.findById(complaintId);
+    if (!complaint) {
+      return res.status(404).json({ message: "Complaint not found." });
+    }
+
+    if (!complaint.supporters) {
+      complaint.supporters = [];
+    }
+
+    // Don't support duplicate times
+    const alreadySupported = complaint.supporters.some(uid => uid.toString() === userId.toString());
+    if (alreadySupported) {
+      return res.status(400).json({ message: "You are already supporting this complaint." });
+    }
+
+    complaint.supporters.push(userId);
+    await complaint.save();
+
+    // Create a notification for the reporter of the complaint
+    if (complaint.reporter && complaint.reporter.toString() !== userId.toString()) {
+      createNotification(
+        complaint.reporter,
+        `Someone supported your complaint: "${complaint.title}". It now has ${complaint.supporters.length} supporters!`,
+        `/complaints/${complaint._id}`
+      );
+    }
+
+    res.status(200).json({
+      message: "Complaint supported successfully.",
+      complaint
+    });
+  } catch (error) {
+    console.error("❌ Error supporting complaint:", error);
+    res.status(500).json({ message: "Failed to support complaint", error: error.message });
+  }
+};
+
+// ============================================================
+// 🧠 Gemini: Analyze uploaded image and extract fields
+// ============================================================
+exports.analyzeComplaintImageController = async (req, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({ message: "No image file provided." });
+    }
+
+    const filePath = req.file.path;
+    const mimeType = req.file.mimetype;
+
+    const analysis = await geminiService.analyzeComplaintImage(filePath, mimeType);
+
+    // Return the results along with the file path
+    const relativePath = `/uploads/complaints/${req.file.filename}`;
+    res.status(200).json({
+      message: "Image analyzed successfully by Gemini",
+      analysis,
+      filePath: relativePath
+    });
+  } catch (error) {
+    console.error("❌ Controller Error in analyzeImage:", error);
+    res.status(500).json({ message: "Failed to analyze image", error: error.message });
   }
 };
