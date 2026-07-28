@@ -85,6 +85,18 @@ export const apiService = {
     return res.data;
   },
 
+  // Check duplicates
+  checkDuplicates: async (formDataObj) => {
+    const res = await api.post("/complaints/check-duplicates", formDataObj);
+    return res.data;
+  },
+
+  // Support an existing complaint
+  supportComplaint: async (id) => {
+    const res = await api.post(`/complaints/${id}/support`);
+    return res.data;
+  },
+
   // Create complaint — builds FormData automatically if an image is present
   createComplaint: async (formDataObj, imageFile) => {
     // If already FormData, send it through
@@ -93,6 +105,8 @@ export const apiService = {
       Object.entries(formDataObj).forEach(([k, v]) => {
         if (k === "location" && typeof v === "object") {
           fd.append(k, JSON.stringify(v));
+        } else if (k === "attachments" && (Array.isArray(v) || typeof v === "object")) {
+          fd.append(k, JSON.stringify(v));
         } else if (v !== undefined && v !== null) {
           fd.append(k, v);
         }
@@ -100,6 +114,16 @@ export const apiService = {
     }
     if (imageFile) fd.append("image", imageFile);
     const res = await api.post("/complaints", fd, {
+      headers: { "Content-Type": "multipart/form-data" },
+    });
+    return res.data;
+  },
+
+  // Analyze image using Gemini
+  analyzeImage: async (imageFile) => {
+    const fd = new FormData();
+    fd.append("image", imageFile);
+    const res = await api.post("/complaints/analyze-image", fd, {
       headers: { "Content-Type": "multipart/form-data" },
     });
     return res.data;
