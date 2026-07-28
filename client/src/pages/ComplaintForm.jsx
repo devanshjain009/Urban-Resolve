@@ -73,6 +73,7 @@ const ComplaintForm = () => {
       city: "",
       coordinates: { type: "Point", coordinates: [] },
     },
+    attachments: [],
   });
 
   const [image, setImage] = useState(null);
@@ -81,6 +82,8 @@ const ComplaintForm = () => {
   const [error, setError] = useState("");
   const [userLocation, setUserLocation] = useState(null);
   const [duplicates, setDuplicates] = useState(null);
+  const [analyzingFlag, setAnalyzingFlag] = useState(false);
+  const [aiGenerated, setAiGenerated] = useState(false);
 
   // ✅ Handle input changes
   const handleChange = (e) => {
@@ -143,11 +146,38 @@ const ComplaintForm = () => {
     );
   };
 
-  const handleImageChange = (e) => {
+  const handleImageChange = async (e) => {
     const file = e.target.files[0];
-    if (file) {
-      setImage(file);
-      setPreview(URL.createObjectURL(file));
+    if (!file) return;
+
+    setImage(file);
+    setPreview(URL.createObjectURL(file));
+    setAnalyzingFlag(true);
+    setError("");
+    setAiGenerated(false);
+
+    try {
+      const res = await apiService.analyzeImage(file);
+      if (res && res.analysis) {
+        const { title, description, profession, type, priority } = res.analysis;
+        setFormData((prev) => ({
+          ...prev,
+          title: title || prev.title,
+          description: description || prev.description,
+          profession: profession || prev.profession,
+          type: type || prev.type,
+          priority: priority || prev.priority,
+          attachments: res.filePath ? [res.filePath] : [],
+        }));
+        setAiGenerated(true);
+        // Clear local image state so that raw file upload is bypassed on submit in favor of pre-uploaded attachment path
+        setImage(null);
+      }
+    } catch (err) {
+      console.error(err);
+      setError(err.response?.data?.message || err.message || "Failed to analyze image using Gemini AI. You can still fill fields manually.");
+    } finally {
+      setAnalyzingFlag(false);
     }
   };
 
@@ -328,15 +358,49 @@ const ComplaintForm = () => {
         </p>
       </header>
 
+      {/* 🧠 Gemini AI Classification Banner Notifications */}
+      {analyzingFlag && (
+        <div className="flex items-center gap-3 p-4 rounded-xl border border-teal-500/30 bg-teal-950/20 text-teal-200 animate-pulse mb-6">
+          <span className="flex h-3 w-3 relative">
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-teal-400 opacity-75"></span>
+            <span className="relative inline-flex rounded-full h-3 w-3 bg-teal-500"></span>
+          </span>
+          <span className="text-sm font-medium animate-pulse">Gemini AI is analyzing your image to suggest fields...</span>
+        </div>
+      )}
+
+      {aiGenerated && !analyzingFlag && (
+        <div className="flex items-center justify-between p-4 rounded-xl border border-emerald-500/30 bg-emerald-950/20 text-emerald-200 mb-6 shadow-md transition-all duration-300">
+          <div className="flex items-center gap-2">
+            <span className="text-lg">✨</span>
+            <span className="text-sm font-medium">Gemini successfully classified the issue! Please review and modify details before submitting.</span>
+          </div>
+          <button 
+            type="button" 
+            onClick={() => setAiGenerated(false)} 
+            className="text-xs font-semibold text-emerald-400 hover:text-emerald-300 px-2 py-1 rounded bg-emerald-900/40 hover:bg-emerald-900/60 transition cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       <form
         onSubmit={handleSubmit}
         className="space-y-6 rounded-xl border border-slate-800 bg-slate-900/50 p-6"
       >
         {/* Title */}
         <div>
-          <label className="block text-xs uppercase text-slate-500 mb-2">
-            Title
-          </label>
+          <div className="flex justify-between items-center mb-2">
+            <label className="block text-xs uppercase text-slate-500">
+              Title
+            </label>
+            {aiGenerated && formData.title && (
+              <span className="text-[10px] text-teal-300 bg-teal-500/10 px-2 py-0.5 rounded-full font-semibold flex items-center gap-1">
+                ✨ Suggested
+              </span>
+            )}
+          </div>
           <input
             type="text"
             name="title"
@@ -350,9 +414,16 @@ const ComplaintForm = () => {
 
         {/* Profession */}
         <div>
-          <label className="block text-xs uppercase text-slate-500 mb-2">
-            Profession
-          </label>
+          <div className="flex justify-between items-center mb-2">
+            <label className="block text-xs uppercase text-slate-500">
+              Profession / Department
+            </label>
+            {aiGenerated && formData.profession && (
+              <span className="text-[10px] text-teal-300 bg-teal-500/10 px-2 py-0.5 rounded-full font-semibold flex items-center gap-1">
+                ✨ Suggested
+              </span>
+            )}
+          </div>
           <select
             name="profession"
             value={formData.profession}
@@ -372,9 +443,16 @@ const ComplaintForm = () => {
         {/* Problem Type */}
         {formData.profession && (
           <div>
-            <label className="block text-xs uppercase text-slate-500 mb-2">
-              Problem Type
-            </label>
+            <div className="flex justify-between items-center mb-2">
+              <label className="block text-xs uppercase text-slate-500">
+                Problem Type
+              </label>
+              {aiGenerated && formData.type && (
+                <span className="text-[10px] text-teal-300 bg-teal-500/10 px-2 py-0.5 rounded-full font-semibold flex items-center gap-1">
+                  ✨ Suggested
+                </span>
+              )}
+            </div>
             <select
               name="type"
               value={formData.type}
@@ -394,9 +472,16 @@ const ComplaintForm = () => {
 
         {/* Description */}
         <div>
-          <label className="block text-xs uppercase text-slate-500 mb-2">
-            Description
-          </label>
+          <div className="flex justify-between items-center mb-2">
+            <label className="block text-xs uppercase text-slate-500">
+              Description
+            </label>
+            {aiGenerated && formData.description && (
+              <span className="text-[10px] text-teal-300 bg-teal-500/10 px-2 py-0.5 rounded-full font-semibold flex items-center gap-1">
+                ✨ Suggested
+              </span>
+            )}
+          </div>
           <textarea
             name="description"
             rows="4"
@@ -410,9 +495,16 @@ const ComplaintForm = () => {
 
         {/* Priority */}
         <div>
-          <label className="block text-xs uppercase text-slate-500 mb-2">
-            Priority
-          </label>
+          <div className="flex justify-between items-center mb-2">
+            <label className="block text-xs uppercase text-slate-500">
+              Priority / Severity
+            </label>
+            {aiGenerated && formData.priority && (
+              <span className="text-[10px] text-teal-300 bg-teal-500/10 px-2 py-0.5 rounded-full font-semibold flex items-center gap-1">
+                ✨ Suggested
+              </span>
+            )}
+          </div>
           <select
             name="priority"
             value={formData.priority}
