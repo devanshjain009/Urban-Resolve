@@ -11,6 +11,14 @@ router.post(
   complaintController.createComplaint
 );
 
+// 🧠 Analyze image (Citizen/User)
+router.post(
+  "/analyze-image",
+  protect,
+  complaintController.uploadComplaintImage,
+  complaintController.analyzeComplaintImageController
+);
+
 // 🗺️ Public heatmap (no auth required)
 router.get("/heatmap", complaintController.getHeatmapData);
 
@@ -24,6 +32,12 @@ router.get(
 );
 // 🧾 Get all complaints (Admin/Staff/User — logic handled inside controller)
 router.get("/", protect, complaintController.getComplaints);
+
+// 🔍 Check duplicates
+router.post("/check-duplicates", protect, complaintController.checkDuplicates);
+
+// ➕ Support a complaint
+router.post("/:id/support", protect, complaintController.supportComplaint);
 
 // 📋 Get single complaint by ID
 router.get("/:id", protect, complaintController.getComplaintById);
