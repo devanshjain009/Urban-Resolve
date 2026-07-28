@@ -67,7 +67,14 @@ const ComplaintTable = ({
           {complaints.map((complaint) => (
             <tr key={complaint._id} className="hover:bg-slate-900/40">
               <td className="px-4 py-3 text-slate-200">
-                <div className="font-medium">{complaint.title}</div>
+                <div className="font-medium flex items-center gap-2">
+                  {complaint.title}
+                  {complaint.supporters && complaint.supporters.length > 0 && (
+                    <span className="inline-flex items-center gap-1 rounded bg-teal-500/20 px-1.5 py-0.5 text-[10px] font-bold text-teal-300 border border-teal-500/30">
+                      👥 {complaint.supporters.length} citizens
+                    </span>
+                  )}
+                </div>
                 <div className="text-xs text-slate-500">
                   {complaint.description?.slice(0, 110)}
                 </div>
