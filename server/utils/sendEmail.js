@@ -1,6 +1,16 @@
 const nodemailer = require('nodemailer');
 
 const sendEmail = async (options) => {
+  // Mock email for local development if credentials aren't configured
+  if (!process.env.EMAIL_HOST || !process.env.EMAIL_USER) {
+    console.log("\n✉️ ================= MOCK EMAIL ================= ✉️");
+    console.log(`To:      ${options.email}`);
+    console.log(`Subject: ${options.subject}`);
+    console.log(`Message: ${options.message}`);
+    console.log("✉️ ============================================== ✉️\n");
+    return;
+  }
+
   // 1) Create a transporter
   const transporter = nodemailer.createTransport({
     host: process.env.EMAIL_HOST,
