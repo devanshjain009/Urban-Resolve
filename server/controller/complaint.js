@@ -307,12 +307,23 @@ const buildComplaintsQuery = (user, queryParams) => {
   }
 
   // 2. Apply additional filters from query parameters
-  if (status) query.status = new RegExp(status, "i");
+  if (status) {
+    const s = status.trim().toUpperCase();
+    if (s === "PENDING") {
+      query.status = { $in: ["OPEN", "IN_PROGRESS"] };
+    } else {
+      query.status = new RegExp(`^${s}$`, "i");
+    }
+  }
   if (priority) query.priority = new RegExp(priority, "i");
   if (type) query.type = new RegExp(type, "i");
-  // Admins can filter by any city, overriding their own
-  if (user.role?.toLowerCase() === 'admin' && city) {
-      query["location.city"] = new RegExp(city, "i");
+  // Admins can filter by any city, overriding their default user.city filter
+  if (user.role?.toLowerCase() === 'admin' && city !== undefined) {
+    if (city.trim() === "") {
+      delete query["location.city"];
+    } else {
+      query["location.city"] = new RegExp(city.trim(), "i");
+    }
   }
 
   if (search) {
@@ -422,8 +433,12 @@ exports.assignComplaint = async (req, res) => {
     if (!complaint) return res.status(404).json({ message: "Complaint not found" });
 
     const staff = await User.findById(staffId);
-    if (!staff || staff.role?.toLowerCase() !== "staff")
-      return res.status(400).json({ message: "Invalid staff member" });
+    if (!staff || (staff.role !== "Staff" && staff.role !== "Builder"))
+      return res.status(400).json({ message: "Invalid Builder / Contractor selected" });
+
+    if (staff.role === "Builder" && staff.approvalStatus !== "APPROVED") {
+      return res.status(400).json({ message: "Selected Builder has not been approved by Admin yet." });
+    }
 
     // Ensure same city
     if (complaint.location?.city && staff.city?.toLowerCase() !== complaint.location.city?.toLowerCase()) {
