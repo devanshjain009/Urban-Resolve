@@ -1,7 +1,6 @@
 require('dotenv').config();
 const express = require("express");
 const session = require("express-session");
-const passport = require("passport");
 const mongoose = require("mongoose");
 const cors = require("cors");
 const path = require("path");
@@ -14,7 +13,6 @@ console.log("JWT Secret:", process.env.JWT_SECRET);
 // Models (ensure they are registered)
 require("./models/user.model");
 const { Complaint } = require("./models/Complaint");
-require("./auth/google");
 
 const app = express();
 const server = http.createServer(app);
@@ -42,8 +40,6 @@ app.use(session({
   saveUninitialized: false,
   cookie: { secure: false },
 }));
-app.use(passport.initialize());
-app.use(passport.session());
 app.use(morgan("dev"));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));

@@ -1,24 +1,7 @@
 const express = require("express");
-const passport = require("passport");
 const router = express.Router();
 const userController = require("../controller/user"); // ✅ use updated user controller
 const { protect } = require("../middleware/auth");
-
-// --- GOOGLE OAUTH LOGIN ---
-router.get(
-  "/google",
-  passport.authenticate("google", { scope: ["profile", "email"] })
-);
-
-// --- GOOGLE OAUTH CALLBACK ---
-router.get(
-  "/google/callback",
-  passport.authenticate("google", { failureRedirect: "/login", session: true }),
-  (req, res) => {
-    // ✅ Redirect to frontend after successful login
-    res.redirect("http://localhost:3000/dashboard/citizen");
-  }
-);
 
 // --- REGISTER USER ---
 // @route   POST /api/auth/register
