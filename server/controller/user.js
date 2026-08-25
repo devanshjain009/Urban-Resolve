@@ -10,12 +10,14 @@ exports.register = async (req, res) => {
     let { fullName, email, password, role, city, profession, adminCode } = req.body;
 
     if (!fullName || !email || !password || !role) {
+      console.warn("⚠️ Register failed: Missing required fields");
       return res.status(400).json({ message: "Missing required fields." });
     }
 
     // ✅ Password strength check
     const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,}$/;
     if (!passwordRegex.test(password)) {
+      console.warn("⚠️ Register failed: Password not strong enough");
       return res.status(400).json({
         message: 'Password is not strong enough. It must be at least 8 characters long and include at least one uppercase letter, one lowercase letter, one number, and one special character.',
       });
@@ -25,6 +27,7 @@ exports.register = async (req, res) => {
     if (role === "Admin") {
       const ADMIN_SECRET = process.env.ADMIN_CODE || "letmein123"; // change as needed
       if (adminCode !== ADMIN_SECRET) {
+        console.warn("⚠️ Register failed: Invalid admin code");
         return res.status(400).json({ message: "Invalid admin code." });
       }
     }
@@ -36,8 +39,10 @@ exports.register = async (req, res) => {
 
     // ✅ Check if user exists
     const existingUser = await User.findOne({ email: email.toLowerCase() });
-    if (existingUser)
+    if (existingUser) {
+      console.warn(`⚠️ Register failed: User with email ${email} already exists`);
       return res.status(400).json({ message: "User already exists" });
+    }
 
     // ✅ Create user (password will be hashed by the model's pre-save hook)
     const user = new User({
@@ -47,36 +52,27 @@ exports.register = async (req, res) => {
       role,
       city,
       profession,
+      isEmailVerified: true,
     });
-
-    // Generate verification token
-    const verificationToken = Math.floor(100000 + Math.random() * 900000).toString();
-    user.emailVerificationToken = crypto.createHash('sha256').update(verificationToken).digest('hex');
-    user.emailVerificationExpires = Date.now() + 10 * 60 * 1000; // 10 minutes
 
     await user.save();
 
-    // Send verification email
-    try {
-      await sendEmail({
+    const token = generateToken(user._id);
+
+    console.log(`✅ Registration successful for: ${email}`);
+    res.status(201).json({
+      success: true,
+      message: 'Registration successful.',
+      token,
+      user: {
+        id: user._id,
+        fullName: user.fullName,
         email: user.email,
-        subject: 'Email Verification',
-        message: `Your verification code is ${verificationToken}`,
-      });
-
-      res.status(201).json({
-        success: true,
-        message: 'Registration successful. Please check your email for a verification code.',
-      });
-    } catch (emailError) {
-      // If email fails, delete the user to allow them to try again.
-      await User.findByIdAndDelete(user._id);
-
-      console.error('Email sending error:', emailError);
-      return res.status(500).json({
-        message: 'Could not send verification email. Please ensure your email address is valid and try again.',
-      });
-    }
+        role: user.role,
+        city: user.city,
+        profession: user.profession,
+      },
+    });
   } catch (error) {
     console.error("Register error:", error);
     res.status(500).json({ message: "Server error during registration" });
@@ -89,14 +85,21 @@ exports.login = async (req, res) => {
     const { email, password } = req.body;
 
     if (!email || !password) {
+      console.warn("⚠️ Login failed: Missing email or password");
       return res.status(400).json({ message: 'Please provide email and password' });
     }
 
     const user = await User.findOne({ email: email.toLowerCase() });
-    if (!user) return res.status(400).json({ message: "Invalid credentials" });
+    if (!user) {
+      console.warn(`⚠️ Login failed: User ${email} not found`);
+      return res.status(400).json({ message: "Invalid credentials" });
+    }
 
     const isMatch = await user.comparePassword(password);
-    if (!isMatch) return res.status(400).json({ message: "Invalid credentials" });
+    if (!isMatch) {
+      console.warn(`⚠️ Login failed: Password mismatch for ${email}`);
+      return res.status(400).json({ message: "Invalid credentials" });
+    }
 
     const token = generateToken(user._id);
 

@@ -52,7 +52,7 @@ profession: {
   emailVerificationExpires: Date,
   isEmailVerified: {
     type: Boolean,
-    default: false,
+    default: true,
   },
   passwordResetToken: String,
   passwordResetExpires: Date,

@@ -43,12 +43,16 @@ export const UserProvider = ({ children }) => {
     }
   };
 
-  // --- REGISTER (updated to include role, city, profession) ---
+  // --- REGISTER (updated to direct login) ---
   const register = async (userData) => {
     try {
       const data = await apiService.register(userData);
-      // Registration now leads to OTP, so we don't log the user in here.
-      return { success: true, message: data.message };
+      if (data.token && data.user) {
+        localStorage.setItem("token", data.token);
+        localStorage.setItem("user", JSON.stringify(data.user));
+        setUser(data.user);
+      }
+      return { success: true, user: data.user, message: data.message };
     } catch (error) {
       console.error("Registration failed:", error.response?.data || error);
       return {
