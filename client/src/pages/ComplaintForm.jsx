@@ -204,6 +204,7 @@ const ComplaintForm = () => {
         ...formData,
         title: title.trim(),
         description: description.trim(),
+        confirmDuplicate: true,
       };
       await apiService.createComplaint(payload, image);
       navigate("/dashboard/citizen");
@@ -261,7 +262,11 @@ const ComplaintForm = () => {
       }
     } catch (err) {
       console.error(err);
-      setError(err.response?.data?.message || err.message || "Failed to submit complaint.");
+      if (err.response?.status === 409 && err.response?.data?.duplicates) {
+        setDuplicates(err.response.data.duplicates);
+      } else {
+        setError(err.response?.data?.message || err.message || "Failed to submit complaint.");
+      }
     } finally {
       setLoading(false);
     }

@@ -98,13 +98,77 @@ const fileFilter = (req, file, cb) => {
 const upload = multer({ storage, fileFilter });
 exports.uploadComplaintImage = upload.single("image");
 
+// Helper function to check nearby duplicate complaints
+async function getNearbyDuplicates({ title, description, type, location }) {
+  if (!location) return [];
+
+  let coordinates = location.coordinates?.coordinates;
+  let longitude, latitude;
+  if (coordinates && coordinates.length === 2) {
+    [longitude, latitude] = coordinates;
+  } else if (location.longitude && location.latitude) {
+    longitude = location.longitude;
+    latitude = location.latitude;
+  }
+
+  const activeStatuses = ["OPEN", "IN_PROGRESS", "ESCALATED"];
+  const query = { status: { $in: activeStatuses } };
+
+  if (location.city) {
+    query["location.city"] = new RegExp(`^${location.city?.trim()}$`, "i");
+  }
+
+  const candidates = await Complaint.find(query).lean();
+  if (!candidates || candidates.length === 0) return [];
+
+  const queryText = `${title || ""} ${description || ""}`;
+  const candidateTexts = candidates.map(c => `${c.title || ""} ${c.description || ""}`);
+  const tfidf = new SimpleTfIdf([...candidateTexts, queryText]);
+  const queryVector = tfidf.vectorize(queryText);
+
+  const matched = [];
+  for (let i = 0; i < candidates.length; i++) {
+    const c = candidates[i];
+    const cCoords = c.location?.coordinates?.coordinates;
+    let dist = Infinity;
+    if (cCoords && cCoords.length === 2 && latitude != null && longitude != null) {
+      dist = getDistanceInMeters(latitude, longitude, cCoords[1], cCoords[0]);
+    }
+
+    const candidateVector = tfidf.vectorize(candidateTexts[i]);
+    const similarity = tfidf.cosineSimilarity(queryVector, candidateVector);
+    const sameType = c.type && type && c.type.toLowerCase() === type.toLowerCase();
+
+    // Flag as duplicate if:
+    // 1) within 500 meters and same type
+    // 2) within 150 meters regardless of type
+    // 3) text similarity >= 0.30 and within 1000 meters
+    if ((dist <= 500 && sameType) || (dist <= 150) || (similarity >= 0.30 && dist <= 1000)) {
+      matched.push({
+        id: c._id,
+        title: c.title,
+        description: c.description,
+        type: c.type,
+        status: c.status,
+        distanceMeters: dist < Infinity ? Math.round(dist) : 0,
+        distance: dist < Infinity ? `${Math.round(dist)} m` : "Nearby",
+        similarity: parseFloat(similarity.toFixed(2)),
+        supporters: c.supporters ? c.supporters.length : 0
+      });
+    }
+  }
+
+  matched.sort((a, b) => (a.distanceMeters - b.distanceMeters) || (b.similarity - a.similarity));
+  return matched.slice(0, 5);
+}
+
 // ============================================================
 // 🧍 Citizen: Create Complaint (Auto-Assign by Profession + City)
 // ============================================================
 exports.createComplaint = async (req, res) => {
   try {
     console.log("👤 Authenticated user:", req.user);
-    let { title, description, type, priority, location } = req.body;
+    let { title, description, type, priority, location, confirmDuplicate } = req.body;
 
     if (!title || !description) {
       return res.status(400).json({ message: "Title and description are required." });
@@ -117,6 +181,19 @@ exports.createComplaint = async (req, res) => {
       } catch (err) {
         console.warn("Invalid location JSON:", err);
         location = {};
+      }
+    }
+
+    // 🔍 Check duplicates unless explicitly confirmed
+    const isConfirmed = confirmDuplicate === true || confirmDuplicate === "true";
+    if (!isConfirmed) {
+      const duplicates = await getNearbyDuplicates({ title, description, type, location });
+      if (duplicates.length > 0) {
+        return res.status(409).json({
+          message: "Potential duplicate complaint found nearby.",
+          isDuplicateWarning: true,
+          duplicates
+        });
       }
     }
 
@@ -186,11 +263,26 @@ exports.createComplaint = async (req, res) => {
 };
 
 // ============================================================
-// 📋 Get All Complaints (role-based visibility)
+// 🔍 Check Duplicates Endpoint
 // ============================================================
-// ============================================================
-// 📋 Get All Complaints (role-based visibility)
-// ============================================================
+exports.checkDuplicates = async (req, res) => {
+  try {
+    let { title, description, type, location } = req.body;
+
+    if (typeof location === "string") {
+      try {
+        location = JSON.parse(location);
+      } catch (err) {}
+    }
+
+    const duplicates = await getNearbyDuplicates({ title, description, type, location });
+    res.status(200).json({ duplicates });
+  } catch (error) {
+    console.error("Error checking duplicates:", error);
+    res.status(500).json({ message: "Failed to check duplicates", error: error.message });
+  }
+};
+
 // ============================================================
 // 📋 Get All Complaints (role-based visibility)
 // ============================================================
