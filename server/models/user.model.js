@@ -22,38 +22,48 @@ const userSchema = new mongoose.Schema({
   },
   city: {
     type: String,
-    trim: true, // optional — not required for backward compatibility
+    trim: true,
   },
-profession: {
-  type: String,
-  enum: ["Electrician", "Plumber", "Cleaner", "Mechanic", "Other", null],
-  default: null,
-  validate: {
-    validator: function (value) {
-      // Allow null or undefined
-      if (value === null || value === undefined) return true;
-      // If role is Staff, require a valid profession
-      if (this.role === "Staff") {
-        return ["Electrician", "Plumber", "Cleaner", "Mechanic", "Other"].includes(value);
-      }
-      // If not Staff, ignore profession value
-      return true;
-    },
-    message: (props) => `${props.value} is not a valid profession`,
+  profession: {
+    type: String,
+    default: null,
   },
-},
-
+  // --- Builder / Contractor Specific Fields ---
+  companyName: {
+    type: String,
+    trim: true,
+  },
+  certificate: {
+    type: String, // URL / File path to certificate document
+  },
+  experienceYears: {
+    type: Number,
+    default: 0,
+  },
+  categories: {
+    type: [String],
+    default: [],
+  },
+  contactPhone: {
+    type: String,
+    trim: true,
+  },
+  approvalStatus: {
+    type: String,
+    enum: ['PENDING', 'APPROVED', 'REJECTED'],
+    default: 'APPROVED',
+  },
   role: {
     type: String,
-    enum: ['User', 'Staff', 'Admin'],
+    enum: ['User', 'Builder', 'Staff', 'Admin'],
     default: 'User',
   },
-  emailVerificationToken: String,
-  emailVerificationExpires: Date,
   isEmailVerified: {
     type: Boolean,
     default: true,
   },
+  emailVerificationToken: String,
+  emailVerificationExpires: Date,
   passwordResetToken: String,
   passwordResetExpires: Date,
 }, {
@@ -78,7 +88,7 @@ userSchema.methods.comparePassword = async function (candidatePassword) {
   return await bcrypt.compare(candidatePassword, this.password);
 };
 
-// Generate JWT (includes role, city, profession)
+// Generate JWT (includes role, city, profession, approvalStatus)
 userSchema.methods.generateAuthToken = function () {
   return jwt.sign(
     {
@@ -87,6 +97,8 @@ userSchema.methods.generateAuthToken = function () {
       role: this.role,
       city: this.city || null,
       profession: this.profession || null,
+      companyName: this.companyName || null,
+      approvalStatus: this.approvalStatus || 'APPROVED',
     },
     process.env.JWT_SECRET || 'your_jwt_secret',
     { expiresIn: '1d' }
