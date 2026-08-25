@@ -70,11 +70,11 @@ const HomePage = () => {
           <main className="flex-grow flex items-center justify-center p-4">
             <div className="container mx-auto max-w-4xl text-center">
               <h1 className="text-5xl md:text-7xl font-extrabold tracking-tight text-white mb-4 header-shadow fade-in-up">
-                Restore Order to Our Caravan City
+                Restore Order to our City
               </h1>
               <p className="text-lg md:text-xl text-gray-300 max-w-2xl mx-auto mb-10 fade-in-up">
-                Spot a broken lantern, a muddy path, or a frayed safety net? Share it here.
-                Our crew will respond, resolve, and keep the travelling circus safe for everyone.
+                Spot a broken street light, a damaged road, or a municipal hazard? Share it here.
+                Our team will respond, resolve, and keep the city safe for everyone.
               </p>
               <div className="flex flex-col sm:flex-row justify-center items-center gap-4 fade-in-up">
                 <Link
@@ -166,7 +166,7 @@ const HomePage = () => {
                       <div className="flex items-center gap-4">
                         <div className="w-3 h-3 rounded-full bg-cyan-400 flex-shrink-0"></div>
                         <div>
-                          <p className="font-semibold text-white">Replaced lanterns along caravan row</p>
+                          <p className="font-semibold text-white">Replaced street lights along main avenue</p>
                           <p className="text-xs text-gray-400">Status: Verified by citizen</p>
                         </div>
                       </div>

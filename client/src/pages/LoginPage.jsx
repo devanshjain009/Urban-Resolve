@@ -19,7 +19,7 @@ const LoginPage = () => {
       if (result.success) {
         // Redirect based on user role after successful login
         const userRole = JSON.parse(localStorage.getItem("user"))?.role;
-        if (userRole === "Admin" || userRole === "Staff") {
+        if (userRole === "Admin" || userRole === "Staff" || userRole === "Builder") {
           navigate("/dashboard");
         } else {
           navigate("/");
@@ -43,7 +43,7 @@ const LoginPage = () => {
                 Welcome Back
               </h1>
               <p className="text-gray-400 mt-2">
-                Log in to the Caravan Chronicle.
+                Log in to Urban-Resolve.
               </p>
             </div>
             <form onSubmit={handleLogin} className="space-y-6">

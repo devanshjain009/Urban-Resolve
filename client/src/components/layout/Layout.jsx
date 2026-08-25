@@ -63,7 +63,7 @@ const Layout = () => {
       >
         <div className="mx-auto flex w-full items-center justify-between px-8 py-4">
           <Link to="/" className="text-2xl font-semibold tracking-tight text-teal-300 md:text-3xl">
-            Caravan Chronicle
+            Urban-Resolve
           </Link>
           <nav className="hidden gap-8 text-base font-semibold md:flex">
             {filteredNav.map((item) => (

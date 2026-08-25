@@ -43,16 +43,21 @@ export const UserProvider = ({ children }) => {
     }
   };
 
-  // --- REGISTER (updated to direct login) ---
-  const register = async (userData) => {
+  // --- REGISTER (supports User, Admin, and Builder with certificate) ---
+  const register = async (userData, certFile) => {
     try {
-      const data = await apiService.register(userData);
+      const data = await apiService.register(userData, certFile);
       if (data.token && data.user) {
         localStorage.setItem("token", data.token);
         localStorage.setItem("user", JSON.stringify(data.user));
         setUser(data.user);
       }
-      return { success: true, user: data.user, message: data.message };
+      return {
+        success: true,
+        user: data.user,
+        approvalStatus: data.approvalStatus,
+        message: data.message,
+      };
     } catch (error) {
       console.error("Registration failed:", error.response?.data || error);
       return {

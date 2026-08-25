@@ -58,7 +58,7 @@ const ComplaintTable = ({
             <th className="px-4 py-3 text-left font-medium">Status</th>
             <th className="px-4 py-3 text-left font-medium">Priority</th>
             <th className="px-4 py-3 text-left font-medium">Created</th>
-            <th className="px-4 py-3 text-left font-medium">Assigned</th>
+            <th className="px-4 py-3 text-left font-medium">Assigned Builder</th>
             {showActions && <th className="px-4 py-3 text-left font-medium">Actions</th>}
 {!showActions && <th className="px-4 py-3 text-left font-medium">Manage</th>}
           </tr>
@@ -71,7 +71,7 @@ const ComplaintTable = ({
                   {complaint.title}
                   {complaint.supporters && complaint.supporters.length > 0 && (
                     <span className="inline-flex items-center gap-1 rounded bg-teal-500/20 px-1.5 py-0.5 text-[10px] font-bold text-teal-300 border border-teal-500/30">
-                      👥 {complaint.supporters.length} citizens
+                      {complaint.supporters.length} supporters
                     </span>
                   )}
                 </div>
@@ -97,8 +97,8 @@ const ComplaintTable = ({
               <td className="px-4 py-3 text-slate-400">
                 {new Date(complaint.createdAt).toLocaleString()}
               </td>
-              <td className="px-4 py-3 text-slate-300">
-                {complaint.assignedTo?.fullName ?? "Unassigned"}
+              <td className="px-4 py-3 text-slate-300 font-semibold">
+                {complaint.assignedTo?.companyName || complaint.assignedTo?.fullName || "Unassigned"}
               </td>
               {showActions && (
                 <td className="px-4 py-3">
@@ -116,20 +116,28 @@ const ComplaintTable = ({
                         <option value="COMPLETED">COMPLETED</option>
                       </select>
                     )}
-                    {onAssign && (
-                      <select
-                        className="rounded-lg border border-slate-700 bg-slate-900/80 px-2 py-1 text-xs"
-                        value={complaint.assignedTo?._id ?? ""}
-                        onChange={(e) => onAssign(complaint._id, e.target.value)}
-                      >
-                        <option value="">Unassigned</option>
-                        {staffOptions.map((staff) => (
-                          <option key={staff._id} value={staff._id}>
-                            {staff.fullName}
-                          </option>
-                        ))}
-                      </select>
-                    )}
+                    {onAssign && (() => {
+                      const complaintCity = complaint.location?.city?.trim().toLowerCase();
+                      const matchingStaff = staffOptions.filter((s) => {
+                        if (!complaintCity || !s.city) return true;
+                        return s.city.trim().toLowerCase() === complaintCity;
+                      });
+
+                      return (
+                        <select
+                          className="rounded-lg border border-slate-700 bg-slate-900/80 px-2 py-1 text-xs"
+                          value={complaint.assignedTo?._id ?? ""}
+                          onChange={(e) => onAssign(complaint._id, e.target.value)}
+                        >
+                          <option value="">Assign Builder</option>
+                          {matchingStaff.map((staff) => (
+                            <option key={staff._id} value={staff._id}>
+                              {staff.companyName || staff.fullName} ({staff.city || "No City"})
+                            </option>
+                          ))}
+                        </select>
+                      );
+                    })()}
                   </div>
                 </td>
               )}

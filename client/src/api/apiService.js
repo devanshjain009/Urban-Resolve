@@ -30,17 +30,38 @@ export const apiService = {
   // ===========================
   // AUTH
   // ===========================
-  register: async (userData) => {
-    const { fullName, email, password, role, city, profession, adminCode } = userData;
-    const res = await api.post("/auth/register", {
-      fullName,
-      email,
-      password,
-      role,
-      city,
-      profession,
-      adminCode,
-    });
+  register: async (userData, certFile) => {
+    if (certFile || (userData && typeof userData === "object")) {
+      const fd = new FormData();
+      Object.entries(userData).forEach(([k, v]) => {
+        if (k === "categories" && Array.isArray(v)) {
+          fd.append(k, JSON.stringify(v));
+        } else if (v !== undefined && v !== null) {
+          fd.append(k, v);
+        }
+      });
+      if (certFile) fd.append("certificate", certFile);
+      const res = await api.post("/auth/register", fd, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+      return res.data;
+    }
+    const res = await api.post("/auth/register", userData);
+    return res.data;
+  },
+
+  getPendingBuilders: async () => {
+    const res = await api.get("/auth/builders/pending");
+    return res.data;
+  },
+
+  approveBuilder: async (id) => {
+    const res = await api.patch(`/auth/builders/${id}/approve`);
+    return res.data;
+  },
+
+  rejectBuilder: async (id) => {
+    const res = await api.patch(`/auth/builders/${id}/reject`);
     return res.data;
   },
 
