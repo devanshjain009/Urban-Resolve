@@ -1,37 +1,33 @@
-const { Server } = require('socket.io');
+const { Server } = require("socket.io");
+const { authenticate } = require("./middleware/auth");
+const parse = require("cookie-parser")();
 let io;
-
-const initSocket = (httpServer) => {
-  io = new Server(httpServer, {
-    cors: {
-      origin: ['http://localhost:3000', 'http://localhost:5173'],
-      methods: ['GET', 'POST'],
-    },
+exports.initSocket = (server, origin) => {
+  io = new Server(server, {
+    allowRequest: (req, done) =>
+      done(null, !req.headers.origin || req.headers.origin === origin),
   });
-
-  io.on('connection', (socket) => {
-    console.log('🟢 A user connected:', socket.id);
-
-    // Join a room based on user ID
-    const userId = socket.handshake.query.userId;
-    if (userId) {
-      socket.join(userId);
-      console.log(`User ${socket.id} joined room ${userId}`);
-    }
-
-    socket.on('disconnect', () => {
-      console.log('🔴 User disconnected:', socket.id);
-    });
+  io.use((socket, next) =>
+    parse(socket.request, {}, async () => {
+      try {
+        const { user, exp } = await authenticate(
+          socket.request.cookies.urban_session,
+        );
+        socket.data = { id: String(user.id), exp };
+        next();
+      } catch {
+        next(Error("Unauthorized"));
+      }
+    }),
+  );
+  io.on("connection", (socket) => {
+    socket.join(socket.data.id);
+    const timer = setTimeout(
+      () => socket.disconnect(true),
+      socket.data.exp * 1000 - Date.now(),
+    );
+    socket.on("disconnect", () => clearTimeout(timer));
   });
-
   return io;
 };
-
-const getIO = () => {
-  if (!io) {
-    throw new Error('Socket.io not initialized!');
-  }
-  return io;
-};
-
-module.exports = { initSocket, getIO };
+exports.getIO = () => io;

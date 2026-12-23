@@ -13,17 +13,18 @@ router.get("/", protect, async (req, res) => {
     };
 
     // City filtering
-    const targetCity = city || (req.user.role === "Admin" ? req.user.city : null);
+    const targetCity =
+      city || (req.user.role === "Admin" ? req.user.city : null);
     if (targetCity && targetCity.trim() !== "") {
-      query.city = new RegExp(`^${targetCity.trim()}$`, "i");
+      query.city = targetCity.trim();
     }
 
-    const staff = await User.find(query).select("-password");
-    console.log(`👥 Approved Builders/Staff found (${staff.length}):`, query);
+    const staff = await User.find(query)
+      .collation({ locale: "en", strength: 2 })
+      .select("fullName profession city companyName categories");
 
     res.status(200).json(staff);
   } catch (error) {
-    console.error("❌ Error fetching builders:", error);
     res.status(500).json({ message: "Failed to load builders" });
   }
 });

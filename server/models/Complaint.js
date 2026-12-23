@@ -1,58 +1,62 @@
-const mongoose = require('mongoose');
+const mongoose = require("mongoose");
 
-const statusEnum = ['OPEN', 'IN_PROGRESS', 'RESOLVED', 'COMPLETED', 'ESCALATED'];
-const priorityEnum = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
+const statusEnum = [
+  "OPEN",
+  "IN_PROGRESS",
+  "RESOLVED",
+  "COMPLETED",
+  "ESCALATED",
+];
+const priorityEnum = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
 const typeEnum = [
   // 👷 Civil / Roads
-  'Road Damage',
-  'Potholes',
-  'Street Light Failure',
+  "Road Damage",
+  "Potholes",
+  "Street Light Failure",
 
   // 💧 Plumbing / Water
-  'Water Leakage',
-  'Clogged Drain',
-  'Broken Pipe',
+  "Water Leakage",
+  "Clogged Drain",
+  "Broken Pipe",
 
   // ⚡ Electrical
-  'Electricity',
-  'Electric Shortage',
-  'Lighting',
-  'Power Outage',
-  'Faulty Wiring',
+  "Electricity",
+  "Electric Shortage",
+  "Lighting",
+  "Power Outage",
+  "Faulty Wiring",
 
   // 🚗 Vehicle / Traffic
-  'Abandoned Vehicle',
-  'Traffic Signal Issue',
-  'Illegal Parking',
-  'Road Blockage',
+  "Abandoned Vehicle",
+  "Traffic Signal Issue",
+  "Illegal Parking",
+  "Road Blockage",
 
   // 🌳 Environment / Public Spaces
-  'Tree Damage',
-  'Park Maintenance',
-  'Graffiti',
-  'Vandalism',
-  'Noise Complaint',
-  'Air Quality',
+  "Tree Damage",
+  "Park Maintenance",
+  "Graffiti",
+  "Vandalism",
+  "Noise Complaint",
+  "Air Quality",
 
   // 🏛️ Public Services
-  'Street Cleaning',
-  'Public Restroom Issue',
-  'Waste Management',
-  'Recycling Issue',
-  'Animal Control',
-  'Pest Control',
-  'Water Supply Issue',
-  'Sewage Issue',
-  'Fire Hazard',
-  'Health Hazard',
-  
+  "Street Cleaning",
+  "Public Restroom Issue",
+  "Waste Management",
+  "Recycling Issue",
+  "Animal Control",
+  "Pest Control",
+  "Water Supply Issue",
+  "Sewage Issue",
+  "Fire Hazard",
+  "Health Hazard",
 
   // 🗑️ Sanitation / General
-  'Garbage',
-  'Safety',
-  'Other',
+  "Garbage",
+  "Safety",
+  "Other",
 ];
-
 
 const statusHistorySchema = new mongoose.Schema(
   {
@@ -63,7 +67,7 @@ const statusHistorySchema = new mongoose.Schema(
     },
     updatedBy: {
       type: mongoose.Schema.Types.ObjectId,
-      ref: 'User',
+      ref: "User",
     },
     notes: String,
     updatedAt: {
@@ -71,18 +75,18 @@ const statusHistorySchema = new mongoose.Schema(
       default: Date.now,
     },
   },
-  { _id: false }
+  { _id: false },
 );
 
 const assignmentSchema = new mongoose.Schema(
   {
     assignedTo: {
       type: mongoose.Schema.Types.ObjectId,
-      ref: 'User',
+      ref: "User",
     },
     assignedBy: {
       type: mongoose.Schema.Types.ObjectId,
-      ref: 'User',
+      ref: "User",
     },
     assignedAt: {
       type: Date,
@@ -90,7 +94,7 @@ const assignmentSchema = new mongoose.Schema(
     },
     notes: String,
   },
-  { _id: false }
+  { _id: false },
 );
 
 const complaintSchema = new mongoose.Schema(
@@ -108,33 +112,33 @@ const complaintSchema = new mongoose.Schema(
     type: {
       type: String,
       enum: typeEnum,
-      default: 'Other',
+      default: "Other",
       required: true, // ✅ Ensure complaint always has a type (used for profession match)
     },
     priority: {
       type: String,
       enum: priorityEnum,
-      default: 'MEDIUM',
+      default: "MEDIUM",
     },
     status: {
       type: String,
       enum: statusEnum,
-      default: 'OPEN',
+      default: "OPEN",
     },
     attachments: [String],
     reporter: {
       type: mongoose.Schema.Types.ObjectId,
-      ref: 'User',
+      ref: "User",
       required: false,
     },
     assignedTo: {
       type: mongoose.Schema.Types.ObjectId,
-      ref: 'User',
+      ref: "User",
     },
     assignmentHistory: [assignmentSchema],
     statusHistory: {
       type: [statusHistorySchema],
-      default: () => [{ status: 'OPEN', updatedAt: new Date() }],
+      default: () => [{ status: "OPEN", updatedAt: new Date() }],
     },
     location: {
       address: String,
@@ -152,8 +156,8 @@ const complaintSchema = new mongoose.Schema(
       coordinates: {
         type: {
           type: String,
-          enum: ['Point'],
-          default: 'Point',
+          enum: ["Point"],
+          default: "Point",
         },
         coordinates: {
           type: [Number],
@@ -177,34 +181,35 @@ const complaintSchema = new mongoose.Schema(
       submittedAt: Date,
     },
     supporters: {
-      type: [{
-        type: mongoose.Schema.Types.ObjectId,
-        ref: 'User'
-      }],
-      default: []
-    }
+      type: [
+        {
+          type: mongoose.Schema.Types.ObjectId,
+          ref: "User",
+        },
+      ],
+      default: [],
+    },
   },
   {
     timestamps: true,
-  }
+  },
 );
 
 // 📍 Geospatial & performance indexes
-complaintSchema.index({ 'location.coordinates': '2dsphere' });
-complaintSchema.index({ status: 1, priority: 1, type: 1, 'location.city': 1 });
+complaintSchema.index({ "location.coordinates": "2dsphere" });
+complaintSchema.index({ status: 1, priority: 1, type: 1, "location.city": 1 });
 complaintSchema.index({ createdAt: -1 });
 
 // Automatically compute dueAt from SLA hours
-complaintSchema.pre('save', function (next) {
+complaintSchema.pre("save", function () {
   const baseDate = this.createdAt || new Date();
   if (!this.dueAt && this.slaHours) {
     this.dueAt = new Date(baseDate.getTime() + this.slaHours * 60 * 60 * 1000);
   }
-  next();
 });
 
 module.exports = {
-  Complaint: mongoose.model('Complaint', complaintSchema),
+  Complaint: mongoose.model("Complaint", complaintSchema),
   COMPLAINT_STATUS: statusEnum,
   COMPLAINT_PRIORITY: priorityEnum,
   COMPLAINT_TYPES: typeEnum,

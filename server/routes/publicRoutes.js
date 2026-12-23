@@ -1,55 +1,69 @@
-const express = require("express");
-const router = express.Router();
+const router = require("express").Router();
 const { Complaint } = require("../models/Complaint");
-
-router.get("/summary", async (req, res) => {
+router.get("/summary", async (req, res, next) => {
   try {
-    const totalComplaints = await Complaint.countDocuments();
-    const statusCounts = await Complaint.aggregate([
-      { $group: { _id: "$status", count: { $sum: 1 } } }
+    const [summary] = await Complaint.aggregate([
+      {
+        $facet: {
+          counts: [{ $group: { _id: "$status", count: { $sum: 1 } } }],
+          overdue: [
+            {
+              $match: {
+                dueAt: { $lt: new Date() },
+                status: { $nin: ["RESOLVED", "COMPLETED"] },
+              },
+            },
+            { $count: "count" },
+          ],
+          duration: [
+            {
+              $match: {
+                status: { $in: ["RESOLVED", "COMPLETED"] },
+                resolvedAt: { $type: "date" },
+                createdAt: { $type: "date" },
+              },
+            },
+            {
+              $group: {
+                _id: null,
+                avg: { $avg: { $subtract: ["$resolvedAt", "$createdAt"] } },
+              },
+            },
+          ],
+          recentComplaints: [
+            { $sort: { createdAt: -1 } },
+            { $limit: 10 },
+            {
+              $project: {
+                _id: 0,
+                type: 1,
+                status: 1,
+                priority: 1,
+                createdAt: 1,
+                "location.city": 1,
+              },
+            },
+          ],
+        },
+      },
     ]);
-
-    const counts = statusCounts.reduce((acc, curr) => {
-      acc[curr._id] = curr.count;
-      return acc;
-    }, {});
-
-    const resolvedComplaints = counts.RESOLVED || 0;
-    const resolvedRate =
-      totalComplaints > 0
-        ? Math.round((resolvedComplaints / totalComplaints) * 100)
-        : 0;
-
-    const overdueCount = await Complaint.countDocuments({
-      dueAt: { $lt: new Date() },
-      status: { $ne: "RESOLVED" },
-    });
-
-    const recentComplaints = await Complaint.find({}, {
-      title: 1,
-      description: 1,
-      type: 1,
-      priority: 1,
-      status: 1,
-      createdAt: 1,
-      location: 1,
-    })
-      .sort({ createdAt: -1 })
-      .limit(10);
-
+    const statusCounts = Object.fromEntries(
+      summary.counts.map((row) => [row._id, row.count]),
+    );
+    const totals = summary.counts.reduce((n, row) => n + row.count, 0);
+    const closed = (statusCounts.RESOLVED || 0) + (statusCounts.COMPLETED || 0);
     res.json({
-      totals: totalComplaints,
-      statusCounts: counts,
-      resolvedRate,
-      overdueCount,
-      averageResolutionHours: 0,
-      recentComplaints,
+      totals,
+      statusCounts,
+      resolvedRate: totals ? Math.round((100 * closed) / totals) : null,
+      overdueCount: summary.overdue[0]?.count || 0,
+      averageResolutionHours: summary.duration.length
+        ? Number((summary.duration[0].avg / 3600000).toFixed(1))
+        : null,
+      recentComplaints: summary.recentComplaints,
     });
-  } catch (error) {
-    console.error("Error fetching summary:", error);
-    res.status(500).json({ error: "Failed to fetch summary" });
+  } catch (err) {
+    next(err);
   }
 });
-
-
 module.exports = router;

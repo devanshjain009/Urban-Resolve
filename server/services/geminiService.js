@@ -1,16 +1,41 @@
 const { GoogleGenerativeAI } = require("@google/generative-ai");
-const fs = require("fs");
-const path = require("path");
 
 // Valid professions
 const professions = ["Electrician", "Plumber", "Cleaner", "Mechanic", "Other"];
 
 // Problem options matching client/schema mapping
 const problemOptions = {
-  Electrician: ["Electric Shortage", "Lighting", "Power Outage", "Faulty Wiring", "Street Light Failure"],
-  Plumber: ["Water Leakage", "Clogged Drain", "Broken Pipe", "Water Supply Issue", "Sewage Issue"],
-  Cleaner: ["Garbage", "Street Cleaning", "Public Restroom Issue", "Waste Management", "Recycling Issue", "Garbage Collection", "Uncollected Debris"],
-  Mechanic: ["Abandoned Vehicle", "Traffic Signal Issue", "Illegal Parking", "Road Damage", "Potholes", "Road Blockage"],
+  Electrician: [
+    "Electric Shortage",
+    "Lighting",
+    "Power Outage",
+    "Faulty Wiring",
+    "Street Light Failure",
+  ],
+  Plumber: [
+    "Water Leakage",
+    "Clogged Drain",
+    "Broken Pipe",
+    "Water Supply Issue",
+    "Sewage Issue",
+  ],
+  Cleaner: [
+    "Garbage",
+    "Street Cleaning",
+    "Public Restroom Issue",
+    "Waste Management",
+    "Recycling Issue",
+    "Garbage Collection",
+    "Uncollected Debris",
+  ],
+  Mechanic: [
+    "Abandoned Vehicle",
+    "Traffic Signal Issue",
+    "Illegal Parking",
+    "Road Damage",
+    "Potholes",
+    "Road Blockage",
+  ],
   Other: [
     "Tree Damage",
     "Park Maintenance",
@@ -23,8 +48,8 @@ const problemOptions = {
     "Fire Hazard",
     "Health Hazard",
     "Safety",
-    "Other"
-  ]
+    "Other",
+  ],
 };
 
 const priorities = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
@@ -33,7 +58,7 @@ const priorities = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
 function fileToGenerativePart(filePath, mimeType) {
   return {
     inlineData: {
-      data: Buffer.from(fs.readFileSync(filePath)).toString("base64"),
+      data: filePath.toString("base64"),
       mimeType,
     },
   };
@@ -45,13 +70,17 @@ function fileToGenerativePart(filePath, mimeType) {
 exports.analyzeComplaintImage = async (filePath, mimeType) => {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
-    console.warn("⚠️ GEMINI_API_KEY is not defined in the environment. Returning mock data for demonstration.");
-    return getMockAnalysis();
+    throw Error("Image analysis unavailable");
   }
 
   try {
     const genAI = new GoogleGenerativeAI(apiKey);
-    const candidateModels = ["gemini-2.0-flash", "gemini-1.5-pro", "gemini-2.5-flash", "gemini-pro-vision"];
+    const candidateModels = [
+      "gemini-2.0-flash",
+      "gemini-1.5-pro",
+      "gemini-2.5-flash",
+      "gemini-pro-vision",
+    ];
 
     const prompt = `
 You are an expert municipal AI assistant for the "Urban-Resolve" complaint registration system.
@@ -86,14 +115,15 @@ The output must be returned strictly in JSON format matching the schema:
       try {
         const modelConfig = { model: modelName };
         if (modelName !== "gemini-pro-vision") {
-          modelConfig.generationConfig = { responseMimeType: "application/json" };
+          modelConfig.generationConfig = {
+            responseMimeType: "application/json",
+          };
         }
         const model = genAI.getGenerativeModel(modelConfig);
         result = await model.generateContent([prompt, imgPart]);
-        console.log(`✅ Gemini classification succeeded using model: ${modelName}`);
+
         break;
       } catch (err) {
-        console.warn(`⚠️ Model ${modelName} unavailable (${err.message.slice(0, 100)}...). Trying next candidate model...`);
         lastError = err;
       }
     }
@@ -103,16 +133,17 @@ The output must be returned strictly in JSON format matching the schema:
     }
 
     const responseText = result.response.text();
-    console.log("Raw Gemini Response:", responseText);
 
     const parsed = JSON.parse(responseText);
 
     // Validate properties and format them so they match allowed options correctly
-    let validatedProfession = professions.includes(parsed.profession) ? parsed.profession : "Other";
+    let validatedProfession = professions.includes(parsed.profession)
+      ? parsed.profession
+      : "Other";
     let validTypesForProfession = problemOptions[validatedProfession] || [];
     let validatedType = validTypesForProfession.includes(parsed.type)
       ? parsed.type
-      : (validTypesForProfession[0] || "Other");
+      : validTypesForProfession[0] || "Other";
 
     let validatedPriority = priorities.includes(parsed.priority?.toUpperCase())
       ? parsed.priority.toUpperCase()
@@ -120,23 +151,13 @@ The output must be returned strictly in JSON format matching the schema:
 
     return {
       title: parsed.title || "Reported Issue",
-      description: parsed.description || "Issue identified from uploaded image.",
+      description:
+        parsed.description || "Issue identified from uploaded image.",
       profession: validatedProfession,
       type: validatedType,
-      priority: validatedPriority
+      priority: validatedPriority,
     };
   } catch (error) {
-    console.error("❌ Gemini Call failure. Falling back to mock analysis:", error.message);
-    return getMockAnalysis();
+    throw Error("Image analysis unavailable");
   }
 };
-
-function getMockAnalysis() {
-  return {
-    title: "Potentially Damaged Street Surface",
-    description: "The image depicts a visual issue requiring department attention. (Mock classification)",
-    profession: "Other",
-    type: "Other",
-    priority: "MEDIUM"
-  };
-}

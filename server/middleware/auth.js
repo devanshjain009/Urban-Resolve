@@ -1,67 +1,37 @@
 const jwt = require("jsonwebtoken");
-const User = require("../models/user.model"); // ✅ correct import
-
-const protect = async (req, res, next) => {
-  let token;
-
-  if (
-    req.headers.authorization &&
-    req.headers.authorization.startsWith("Bearer")
-  ) {
-    token = req.headers.authorization.split(" ")[1];
-  }
-
-  if (!token) {
-    return res
-      .status(401)
-      .json({ message: "Not authorized — no token provided" });
-  }
-
+const User = require("../models/user.model");
+const name = "urban_session";
+const options = {
+  httpOnly: true,
+  secure: Boolean(process.env.RENDER) || process.env.NODE_ENV === "production",
+  sameSite: "lax",
+  path: "/",
+};
+exports.signIn = (res, token) =>
+  res.cookie(name, token, { ...options, maxAge: 7 * 86400000 });
+exports.logout = (req, res) => res.clearCookie(name, options).sendStatus(204);
+exports.authenticate = async (token) => {
+  const { id, exp } = jwt.verify(token, process.env.JWT_SECRET, {
+    algorithms: ["HS256"],
+  });
+  const user = await User.findById(id).select(
+    "_id role approvalStatus city fullName",
+  );
+  if (!user || user.approvalStatus !== "APPROVED") throw Error("Unauthorized");
+  return { user, exp };
+};
+exports.protect = async (req, res, next) => {
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-
-    const user = await User.findById(decoded.id).select("-password");
-    if (!user) {
-      return res
-        .status(401)
-        .json({ message: "Not authorized — user not found" });
-    }
-
-    req.user = user;
-    console.log(
-      `👤 Authenticated user: ${user.email || user.fullName || user._id}, Role: ${user.role}`
-    );
-
-    next();
-  } catch (error) {
-    console.error("❌ Token verification failed:", error.message);
-
-    if (error.name === "TokenExpiredError") {
-      return res
-        .status(401)
-        .json({ message: "Session expired — please log in again" });
-    }
-
-    return res
-      .status(401)
-      .json({ message: "Invalid or expired token", error: error.message });
+    const token =
+      req.cookies?.[name] ||
+      req.get("authorization")?.match(/^Bearer (\S+)$/)?.[1];
+    req.user = (await exports.authenticate(token)).user;
+  } catch {
+    return res.status(401).json({ message: "Please sign in again." });
   }
+  next();
 };
-
-const requireRole = (...roles) => {
-  return (req, res, next) => {
-    if (!req.user) {
-      return res.status(401).json({ message: "Not authorized" });
-    }
-
-    if (roles.map((r) => r.toLowerCase()).includes(req.user.role.toLowerCase())) {
-      return next();
-    }
-
-    return res.status(403).json({
-      message: "Forbidden — insufficient permissions for this route",
-    });
-  };
-};
-
-module.exports = { protect, requireRole };
+exports.requireRole =
+  (...roles) =>
+  (req, res, next) =>
+    roles.includes(req.user?.role) ? next() : res.sendStatus(403);

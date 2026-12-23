@@ -1,5 +1,8 @@
 const express = require("express");
 const router = express.Router();
+router.param("id", (req, res, next, id) =>
+  require("mongoose").isObjectIdOrHexString(id) ? next() : res.sendStatus(400),
+);
 const complaintController = require("../controller/complaint");
 const { protect, requireRole } = require("../middleware/auth");
 
@@ -7,28 +10,35 @@ const { protect, requireRole } = require("../middleware/auth");
 router.post(
   "/",
   protect,
+  requireRole("User"),
   complaintController.uploadComplaintImage,
-  complaintController.createComplaint
+  complaintController.createComplaint,
 );
 
 // 🧠 Analyze image (Citizen/User)
 router.post(
   "/analyze-image",
   protect,
+  requireRole("User"),
   complaintController.uploadComplaintImage,
-  complaintController.analyzeComplaintImageController
+  complaintController.analyzeComplaintImageController,
 );
 
 // 🗺️ Public heatmap (no auth required)
 router.get("/heatmap", complaintController.getHeatmapData);
 
 // 📊 Complaint statistics (Admin and Staff)
-router.get("/stats", protect, requireRole("Admin", "Staff"), complaintController.getComplaintStats);
+router.get(
+  "/stats",
+  protect,
+  requireRole("Admin", "Staff", "Builder"),
+  complaintController.getComplaintStats,
+);
 router.get(
   "/export",
   protect,
-  requireRole("admin"),
-  complaintController.exportComplaintsToCSV
+  requireRole("Admin"),
+  complaintController.exportComplaintsToCSV,
 );
 // 🧾 Get all complaints (Admin/Staff/User — logic handled inside controller)
 router.get("/", protect, complaintController.getComplaints);
@@ -37,21 +47,52 @@ router.get("/", protect, complaintController.getComplaints);
 router.post("/check-duplicates", protect, complaintController.checkDuplicates);
 
 // ➕ Support a complaint
-router.post("/:id/support", protect, complaintController.supportComplaint);
+router.post(
+  "/:id/support",
+  protect,
+  requireRole("User"),
+  complaintController.supportComplaint,
+);
 
 // 📋 Get single complaint by ID
 router.get("/:id", protect, complaintController.getComplaintById);
 
 // 👷 Assign complaint to staff (Admin only)
-router.patch("/:id/assign", protect, requireRole("Admin"), complaintController.assignComplaint);
+router.patch(
+  "/:id/assign",
+  protect,
+  requireRole("Admin"),
+  complaintController.assignComplaint,
+);
 
 // 🔄 Update complaint status (Staff or Admin)
-router.patch("/:id/status", protect, complaintController.updateComplaintStatus);
+router.patch(
+  "/:id/status",
+  protect,
+  requireRole("Admin", "Staff", "Builder"),
+  complaintController.updateComplaintStatus,
+);
 
 // 🛠️ Update full complaint (Admin only)
-router.patch("/:id", protect, requireRole("Admin"), complaintController.updateComplaint);
+router.patch(
+  "/:id",
+  protect,
+  requireRole("Admin"),
+  complaintController.updateComplaint,
+);
 
 // ❌ Delete complaint (Admin only)
-router.delete("/:id", protect, requireRole("Admin"), complaintController.deleteComplaint);
+router.delete(
+  "/:id",
+  protect,
+  requireRole("Admin"),
+  complaintController.deleteComplaint,
+);
 
+router.patch(
+  "/:id/verify",
+  protect,
+  requireRole("User"),
+  complaintController.verify,
+);
 module.exports = router;

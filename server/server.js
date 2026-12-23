@@ -1,105 +1,123 @@
-require('dotenv').config();
+require("dotenv").config();
 const express = require("express");
-const session = require("express-session");
+const path = require("node:path");
+const http = require("node:http");
 const mongoose = require("mongoose");
-const cors = require("cors");
-const path = require("path");
-const morgan = require("morgan");
-const http = require('http');
-const { initSocket } = require('./socket');
-
-console.log("JWT Secret:", process.env.JWT_SECRET);
-
-// Models (ensure they are registered)
-require("./models/user.model");
-const { Complaint } = require("./models/Complaint");
-
+const helmet = require("helmet");
+const cookies = require("cookie-parser");
+const { rateLimit } = require("express-rate-limit");
+const { initSocket } = require("./socket");
+const { protect, requireRole } = require("./middleware/auth");
+const { scheduleSlaMonitoring } = require("./jobs/slaMonitor");
 const app = express();
 const server = http.createServer(app);
-const io = initSocket(server);
-
-// Jobs
-const { scheduleSlaMonitoring } = require("./jobs/slaMonitor");
-
-// Middleware
-const allowedOrigins = [
-  'http://localhost:3000',
-  'http://localhost:5173',
-  'http://127.0.0.1:5173'
-];
-
+const origin =
+  process.env.RENDER_EXTERNAL_URL ||
+  process.env.APP_ORIGIN ||
+  "http://localhost:5173";
+const io = initSocket(server, origin);
+app.disable("x-powered-by");
+if (process.env.RENDER) app.set("trust proxy", 1);
+app.set("query parser", "simple");
 app.use(
-  cors({
-    origin: true,
-    credentials: true,
-  })
+  helmet({
+    contentSecurityPolicy: {
+      directives: {
+        "img-src": [
+          "'self'",
+          "data:",
+          "blob:",
+          "https://*.tile.openstreetmap.org",
+          "https://tile.openstreetmap.org",
+          "https://*.basemaps.cartocdn.com",
+          "https://unpkg.com",
+        ],
+        "connect-src": [
+          "'self'",
+          origin.replace(/^http/, "ws"),
+          "https://nominatim.openstreetmap.org",
+          "https://router.project-osrm.org",
+        ],
+        "upgrade-insecure-requests": process.env.RENDER ? [] : null,
+      },
+    },
+  }),
 );
-app.use(session({
-  secret: process.env.JWT_SECRET || 'your_jwt_secret_key_here',
-  resave: false,
-  saveUninitialized: false,
-  cookie: { secure: false },
-}));
-app.use(morgan("dev"));
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
-app.use('/uploads', express.static('uploads'));
-
-// Make io accessible to our router
-app.use((req, res, next) => {
+app.use(cookies());
+app.use("/api", (req, res, next) => {
+  res.set("Cache-Control", "no-store");
+  if (
+    !["GET", "HEAD"].includes(req.method) &&
+    ((req.headers.origin && req.headers.origin !== origin) ||
+      req.headers["sec-fetch-site"] === "cross-site")
+  )
+    return res.sendStatus(403);
+  if (
+    Object.values(req.query).some(
+      (v) => typeof v !== "string" || v.length > 160,
+    )
+  )
+    return res.sendStatus(400);
   req.io = io;
   next();
 });
-
-// Database connection
-const mongoURI = process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/CaravanOfChronicle";
-console.log('Connecting to MongoDB at:', mongoURI);
-
-mongoose.connect(mongoURI, {
-  useNewUrlParser: true,
-  useUnifiedTopology: true
-})
-.then(() => console.log('MongoDB connected'))
-.catch(err => console.error('MongoDB connection error:', err));
-
-// Import routes
-const authRoutes = require('./routes/auth');
-const complaintRoutes = require('./routes/complaints');
-const userRoutes = require('./routes/users');
-const publicRoutes = require("./routes/publicRoutes");
-const staffRoutes = require("./routes/staff");
-const notificationRoutes = require('./routes/notifications');
-app.use("/api/public", publicRoutes);
-
-// Health check
-app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', uptime: process.uptime() });
-});
-
-// Use routes
-app.use('/api/auth', authRoutes);
-app.use('/api/complaints', complaintRoutes);
-app.use('/api/users', userRoutes);
-app.use('/api/staff', staffRoutes);
-app.use('/api/notifications', notificationRoutes);
-
-// Error handling middleware
-app.use((err, req, res, next) => {
-  console.error(err.stack);
-  res.status(500).json({ message: 'Something went wrong!', error: err.message });
-});
-
-const PORT = process.env.PORT || 5000;
-
-server.listen(PORT, () => 
-  console.log(`Server running on port ${PORT}`)
+app.use(express.json({ limit: "64kb" }));
+app.use("/api", rateLimit({ windowMs: 60000, limit: 180 }));
+app.use(
+  [
+    "/api/auth/login",
+    "/api/auth/register",
+    "/api/users/login",
+    "/api/users/register",
+  ],
+  rateLimit({
+    windowMs: 900000,
+    limit: 25,
+    skipSuccessfulRequests: true,
+    message: { message: "Too many attempts. Try again in 15 minutes." },
+  }),
 );
-
-scheduleSlaMonitoring();
-
-// Handle unhandled promise rejections
-process.on('unhandledRejection', (err, promise) => {
-  console.error(`Error: ${err.message}`);
-  // Close server & exit process
-  server.close(() => process.exit(1));
+app.get("/api/health", (_, res) =>
+  res
+    .status(mongoose.connection.readyState === 1 ? 200 : 503)
+    .json({
+      ready: mongoose.connection.readyState === 1,
+      analysis: Boolean(process.env.GEMINI_API_KEY),
+    }),
+);
+app.use("/api/auth", require("./routes/auth"));
+app.use("/api/users", require("./routes/auth"));
+app.use("/api/public", require("./routes/publicRoutes"));
+app.use("/api/complaints", require("./routes/complaints"));
+app.use("/api/staff", protect, requireRole("Admin"), require("./routes/staff"));
+app.use("/api/notifications", require("./routes/notifications"));
+app.get("/uploads/:kind/:id", protect, require("./middleware/files").download);
+app.use(["/api", "/uploads"], (_, res) => res.sendStatus(404));
+const dist = path.resolve(__dirname, "../client/dist");
+app.use(express.static(dist));
+app.get("*", (_, res) => res.sendFile(path.join(dist, "index.html")));
+app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  const bad =
+    err.name === "MulterError" || err.status === 400 || err.status === 413;
+  res
+    .status(bad ? 400 : 500)
+    .json({
+      message: bad ? "Invalid input or file too large." : "Request failed.",
+    });
 });
+if (require.main === module) {
+  if (!process.env.JWT_SECRET || !process.env.MONGODB_URI)
+    throw Error("Configure JWT_SECRET and MONGODB_URI");
+  mongoose
+    .connect(process.env.MONGODB_URI)
+    .then(() => {
+      server.listen(process.env.PORT || 5000);
+      scheduleSlaMonitoring();
+    })
+    .catch(() => {
+      console.error("Database startup failed");
+      process.exit(1);
+    });
+}
+module.exports = { app, server, io };
