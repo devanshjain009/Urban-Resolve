@@ -16,6 +16,8 @@ const problemOptions = {
   Electrician: [
     "Electric Shortage",
     "Lighting",
+    "Street Light Failure",
+    "Electricity",
     "Power Outage",
     "Faulty Wiring",
   ],
@@ -61,6 +63,14 @@ const priorityOptions = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
 
 const ComplaintForm = () => {
   const navigate = useNavigate();
+  const [available, setAvailable] = useState(false),
+    [suggestions, setSuggestions] = useState(false);
+  React.useEffect(() => {
+    fetch("/api/health")
+      .then((r) => r.json())
+      .then((r) => setAvailable(r.analysis))
+      .catch(() => {});
+  }, []);
 
   const [formData, setFormData] = useState({
     title: "",
@@ -76,8 +86,15 @@ const ComplaintForm = () => {
     attachments: [],
   });
 
+  const [manual, setManual] = useState({ lat: "", lng: "" });
   const [image, setImage] = useState(null);
   const [preview, setPreview] = useState(null);
+  React.useEffect(
+    () => () => {
+      if (preview) URL.revokeObjectURL(preview);
+    },
+    [preview],
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [userLocation, setUserLocation] = useState(null);
@@ -142,7 +159,7 @@ const ComplaintForm = () => {
           },
         }));
       },
-      () => setError("Unable to fetch your location.")
+      () => setError("Unable to fetch your location."),
     );
   };
 
@@ -150,8 +167,18 @@ const ComplaintForm = () => {
     const file = e.target.files[0];
     if (!file) return;
 
+    if (file.size > 3145728) {
+      setError("Use an image smaller than 3 MB.");
+      setImage(null);
+      setPreview(null);
+      e.target.value = "";
+      return;
+    }
     setImage(file);
     setPreview(URL.createObjectURL(file));
+    setError("");
+    setAiGenerated(false);
+    if (!suggestions) return;
     setAnalyzingFlag(true);
     setError("");
     setAiGenerated(false);
@@ -170,12 +197,14 @@ const ComplaintForm = () => {
           attachments: res.filePath ? [res.filePath] : [],
         }));
         setAiGenerated(true);
-        // Clear local image state so that raw file upload is bypassed on submit in favor of pre-uploaded attachment path
-        setImage(null);
       }
     } catch (err) {
       console.error(err);
-      setError(err.response?.data?.message || err.message || "Failed to analyze image using Gemini AI. You can still fill fields manually.");
+      setError(
+        err.response?.data?.message ||
+          err.message ||
+          "Failed to analyze image using Gemini AI. You can still fill fields manually.",
+      );
     } finally {
       setAnalyzingFlag(false);
     }
@@ -189,7 +218,11 @@ const ComplaintForm = () => {
       navigate("/dashboard/citizen");
     } catch (err) {
       console.error(err);
-      setError(err.response?.data?.message || err.message || "Failed to support complaint.");
+      setError(
+        err.response?.data?.message ||
+          err.message ||
+          "Failed to support complaint.",
+      );
     } finally {
       setLoading(false);
     }
@@ -210,7 +243,11 @@ const ComplaintForm = () => {
       navigate("/dashboard/citizen");
     } catch (err) {
       console.error(err);
-      setError(err.response?.data?.message || err.message || "Failed to submit complaint.");
+      setError(
+        err.response?.data?.message ||
+          err.message ||
+          "Failed to submit complaint.",
+      );
     } finally {
       setLoading(false);
     }
@@ -228,7 +265,7 @@ const ComplaintForm = () => {
     }
 
     if (!profession) {
-      setError("Please select your profession.");
+      setError("Please select a service.");
       return;
     }
 
@@ -253,7 +290,11 @@ const ComplaintForm = () => {
 
       // Check duplicates first
       const dupResults = await apiService.checkDuplicates(payload);
-      if (dupResults && dupResults.duplicates && dupResults.duplicates.length > 0) {
+      if (
+        dupResults &&
+        dupResults.duplicates &&
+        dupResults.duplicates.length > 0
+      ) {
         setDuplicates(dupResults.duplicates);
       } else {
         // Create directly if no duplicates
@@ -265,7 +306,11 @@ const ComplaintForm = () => {
       if (err.response?.status === 409 && err.response?.data?.duplicates) {
         setDuplicates(err.response.data.duplicates);
       } else {
-        setError(err.response?.data?.message || err.message || "Failed to submit complaint.");
+        setError(
+          err.response?.data?.message ||
+            err.message ||
+            "Failed to submit complaint.",
+        );
       }
     } finally {
       setLoading(false);
@@ -280,16 +325,23 @@ const ComplaintForm = () => {
             We found similar complaints nearby
           </h1>
           <p className="text-sm text-slate-400">
-            A similar issue might already be reported in your area. You can support an existing complaint to give it more priority, or proceed to submit your own.
+            A similar issue might already be reported in your area. You can
+            support an existing complaint to show others are affected, or
+            proceed to submit your own.
           </p>
         </header>
 
         <div className="space-y-4">
           {duplicates.map((dup, index) => (
-            <div key={dup.id} className="glass-card hover:border-slate-600 rounded-2xl p-6 transition-all border border-slate-800 bg-slate-900/60 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+            <div
+              key={dup.id}
+              className="glass-card hover:border-slate-600 rounded-2xl p-6 transition-all border border-slate-800 bg-slate-900/60 flex flex-col md:flex-row md:items-center md:justify-between gap-4"
+            >
               <div className="space-y-2">
                 <div className="flex items-center gap-3">
-                  <span className="text-slate-500 font-semibold">{index + 1}.</span>
+                  <span className="text-slate-500 font-semibold">
+                    {index + 1}.
+                  </span>
                   <h3 className="text-lg font-bold text-white">{dup.title}</h3>
                 </div>
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-400">
@@ -299,12 +351,17 @@ const ComplaintForm = () => {
                   <span className="flex items-center gap-1 text-xs">
                     👥 Supported by {dup.supporters} citizens
                   </span>
-                  <span className={`px-2 py-0.5 rounded-full text-xs font-semibold uppercase ${
-                    dup.status === "OPEN" ? "bg-blue-500/20 text-blue-300 pointer-events-none" :
-                    dup.status === "IN_PROGRESS" ? "bg-yellow-500/20 text-yellow-300 pointer-events-none" :
-                    dup.status === "ESCALATED" ? "bg-red-500/20 text-red-300 pointer-events-none" :
-                    "bg-green-500/20 text-green-300 pointer-events-none"
-                  }`}>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-xs font-semibold uppercase ${
+                      dup.status === "OPEN"
+                        ? "bg-blue-500/20 text-blue-300 pointer-events-none"
+                        : dup.status === "IN_PROGRESS"
+                          ? "bg-yellow-500/20 text-yellow-300 pointer-events-none"
+                          : dup.status === "ESCALATED"
+                            ? "bg-red-500/20 text-red-300 pointer-events-none"
+                            : "bg-green-500/20 text-green-300 pointer-events-none"
+                    }`}
+                  >
                     {dup.status}
                   </span>
                   <span className="text-teal-400 text-xs">
@@ -344,7 +401,9 @@ const ComplaintForm = () => {
             disabled={loading}
             className="px-5 py-2.5 rounded-lg bg-teal-500 text-slate-950 hover:bg-teal-400 hover:cursor-pointer transition text-sm font-semibold disabled:bg-slate-700 disabled:cursor-not-allowed"
           >
-            {loading ? "Submitting..." : "None of these match, Register New Complaint"}
+            {loading
+              ? "Submitting..."
+              : "None of these match, Register New Complaint"}
           </button>
         </div>
       </div>
@@ -352,14 +411,13 @@ const ComplaintForm = () => {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 reportForm">
       <header className="flex flex-col gap-2">
         <h1 className="text-2xl font-semibold text-slate-100">
           Report a New Issue
         </h1>
         <p className="text-sm text-slate-400">
-          Select your profession and describe the issue to help us assign the
-          right staff.
+          Choose the service needed, then mark the location on the map.
         </p>
       </header>
 
@@ -370,7 +428,9 @@ const ComplaintForm = () => {
             <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-teal-400 opacity-75"></span>
             <span className="relative inline-flex rounded-full h-3 w-3 bg-teal-500"></span>
           </span>
-          <span className="text-sm font-medium animate-pulse">Gemini AI is analyzing your image to suggest fields...</span>
+          <span className="text-sm font-medium animate-pulse">
+            Gemini AI is analyzing your image to suggest fields...
+          </span>
         </div>
       )}
 
@@ -378,11 +438,14 @@ const ComplaintForm = () => {
         <div className="flex items-center justify-between p-4 rounded-xl border border-emerald-500/30 bg-emerald-950/20 text-emerald-200 mb-6 shadow-md transition-all duration-300">
           <div className="flex items-center gap-2">
             <span className="text-lg">✨</span>
-            <span className="text-sm font-medium">Gemini successfully classified the issue! Please review and modify details before submitting.</span>
+            <span className="text-sm font-medium">
+              Gemini successfully classified the issue! Please review and modify
+              details before submitting.
+            </span>
           </div>
-          <button 
-            type="button" 
-            onClick={() => setAiGenerated(false)} 
+          <button
+            type="button"
+            onClick={() => setAiGenerated(false)}
             className="text-xs font-semibold text-emerald-400 hover:text-emerald-300 px-2 py-1 rounded bg-emerald-900/40 hover:bg-emerald-900/60 transition cursor-pointer"
           >
             Dismiss
@@ -407,6 +470,7 @@ const ComplaintForm = () => {
             )}
           </div>
           <input
+            aria-label="Title"
             type="text"
             name="title"
             value={formData.title}
@@ -421,7 +485,7 @@ const ComplaintForm = () => {
         <div>
           <div className="flex justify-between items-center mb-2">
             <label className="block text-xs uppercase text-slate-500">
-              Profession / Department
+              Service needed
             </label>
             {aiGenerated && formData.profession && (
               <span className="text-[10px] text-teal-300 bg-teal-500/10 px-2 py-0.5 rounded-full font-semibold flex items-center gap-1">
@@ -430,13 +494,14 @@ const ComplaintForm = () => {
             )}
           </div>
           <select
+            aria-label="Profession"
             name="profession"
             value={formData.profession}
             onChange={handleChange}
             className="w-full rounded-lg bg-slate-800 px-3 py-2 text-slate-100 border border-slate-700 focus:border-teal-500"
             required
           >
-            <option value="">Select Profession</option>
+            <option value="">Select service</option>
             {professionOptions.map((opt) => (
               <option key={opt} value={opt}>
                 {opt}
@@ -459,6 +524,7 @@ const ComplaintForm = () => {
               )}
             </div>
             <select
+              aria-label="Type"
               name="type"
               value={formData.type}
               onChange={handleChange}
@@ -488,6 +554,7 @@ const ComplaintForm = () => {
             )}
           </div>
           <textarea
+            aria-label="Description"
             name="description"
             rows="4"
             value={formData.description}
@@ -511,6 +578,7 @@ const ComplaintForm = () => {
             )}
           </div>
           <select
+            aria-label="Priority"
             name="priority"
             value={formData.priority}
             onChange={handleChange}
@@ -529,6 +597,7 @@ const ComplaintForm = () => {
               Address
             </label>
             <input
+              aria-label="Address"
               type="text"
               name="address"
               value={formData.location.address}
@@ -542,6 +611,7 @@ const ComplaintForm = () => {
               City
             </label>
             <input
+              aria-label="City"
               type="text"
               name="city"
               value={formData.location.city}
@@ -555,14 +625,24 @@ const ComplaintForm = () => {
         {/* Image Upload */}
         <div>
           <label className="block text-xs uppercase text-slate-500 mb-2">
-            Attach Image
+            Attach image · JPEG, PNG or WebP up to 3 MB
           </label>
           <input
             type="file"
-            accept="image/*"
+            accept="image/png,image/jpeg,image/webp"
             onChange={handleImageChange}
             className="w-full text-sm text-slate-300"
           />
+          {available && (
+            <label className="block">
+              <input
+                type="checkbox"
+                checked={suggestions}
+                onChange={(e) => setSuggestions(e.target.checked)}
+              />{" "}
+              Send the next photo to Gemini for optional suggestions
+            </label>
+          )}
           {preview && (
             <img
               src={preview}
@@ -583,7 +663,7 @@ const ComplaintForm = () => {
               onClick={handleUseMyLocation}
               className="rounded-md bg-blue-500 px-3 py-1 text-sm font-medium text-white hover:bg-blue-400"
             >
-              📍 Use My Location
+              Use my location
             </button>
           </div>
           <div className="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
@@ -591,9 +671,48 @@ const ComplaintForm = () => {
           </div>
         </div>
 
-        {/* Error */}
+        <details>
+          <summary className="cursor-pointer text-sm text-teal-200">
+            Enter coordinates manually
+          </summary>
+          <div className="flex gap-2 flex-wrap mt-3">
+            {["lat", "lng"].map((k) => (
+              <input
+                key={k}
+                type="number"
+                step="any"
+                className="min-w-0 w-36"
+                placeholder={k === "lat" ? "Latitude" : "Longitude"}
+                value={manual[k]}
+                onChange={(e) => setManual({ ...manual, [k]: e.target.value })}
+              />
+            ))}
+            <button
+              type="button"
+              className="soft"
+              onClick={() => {
+                if (
+                  !manual.lat ||
+                  !manual.lng ||
+                  Math.abs(+manual.lat) > 90 ||
+                  Math.abs(+manual.lng) > 180
+                ) {
+                  setError("Enter valid latitude and longitude.");
+                  return;
+                }
+                setError("");
+                setUserLocation({ lat: +manual.lat, lng: +manual.lng });
+              }}
+            >
+              Set pin
+            </button>
+          </div>
+        </details>
         {error && (
-          <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-sm text-rose-200">
+          <div
+            role="alert"
+            className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-sm text-rose-200"
+          >
             {error}
           </div>
         )}
@@ -602,7 +721,7 @@ const ComplaintForm = () => {
         <div className="flex justify-end">
           <button
             type="submit"
-            disabled={loading}
+            disabled={loading || analyzingFlag}
             className="inline-flex items-center justify-center rounded-lg bg-teal-500 px-5 py-2 text-sm font-semibold text-slate-900 transition hover:bg-teal-400 disabled:cursor-not-allowed disabled:bg-slate-600"
           >
             {loading ? "Submitting..." : "Submit Complaint"}

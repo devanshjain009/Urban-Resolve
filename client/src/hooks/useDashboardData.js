@@ -1,7 +1,7 @@
-import { useState, useEffect, useCallback } from 'react';
-import { apiService } from '../api/apiService';
-import { useUser } from '../context/UserContext';
-import { useSocket } from '../context/SocketContext';
+import { useState, useEffect, useCallback } from "react";
+import { apiService } from "../api/apiService";
+import { useUser } from "../context/shared";
+import { useSocket } from "../context/shared";
 
 const useDashboardData = (defaultFilters) => {
   const { user, logout } = useUser();
@@ -13,22 +13,24 @@ const useDashboardData = (defaultFilters) => {
   const [stats, setStats] = useState(null);
   const [staffMembers, setStaffMembers] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const [error, setError] = useState("");
 
   const fetchData = useCallback(async () => {
     if (!user) return;
     setLoading(true);
-    setError('');
+    setError("");
 
     try {
       const promises = [apiService.getComplaints({ ...filters, page })];
 
-      if (user.role === 'Admin' || user.role === 'Staff') {
+      if (user.role === "Admin" || ["Staff", "Builder"].includes(user.role)) {
         promises.push(apiService.getComplaintStats(filters));
       }
 
-      if (user.role === 'Admin') {
-        promises.push(apiService.getStaffMembers({ city: user.city }));
+      if (user.role === "Admin") {
+        promises.push(
+          apiService.getStaffMembers({ city: filters.city || user.city }),
+        );
       }
 
       const results = await Promise.all(promises);
@@ -36,18 +38,19 @@ const useDashboardData = (defaultFilters) => {
       setComplaints(results[0].complaints || []);
       setTotalPages(results[0].totalPages || 1);
 
-      if (user.role === 'Admin' || user.role === 'Staff') {
+      if (user.role === "Admin" || ["Staff", "Builder"].includes(user.role)) {
         setStats(results[1]);
       }
 
-      if (user.role === 'Admin') {
+      if (user.role === "Admin") {
         const staffData = results[2];
-        setStaffMembers(Array.isArray(staffData) ? staffData : staffData?.items ?? []);
+        setStaffMembers(
+          Array.isArray(staffData) ? staffData : (staffData?.items ?? []),
+        );
       }
-
     } catch (err) {
-      const message = err.message || 'Failed to load data';
-      if (message.toLowerCase().includes('not authorized')) {
+      const message = err.message || "Failed to load data";
+      if (message.toLowerCase().includes("not authorized")) {
         logout();
         return;
       }
@@ -67,16 +70,15 @@ const useDashboardData = (defaultFilters) => {
     if (!socket) return;
 
     const handleUpdate = () => {
-      console.log('Real-time update received. Refreshing data...');
       fetchData();
     };
 
-    socket.on('newComplaint', handleUpdate);
-    socket.on('complaintUpdated', handleUpdate);
+    socket.on("newComplaint", handleUpdate);
+    socket.on("complaintUpdated", handleUpdate);
 
     return () => {
-      socket.off('newComplaint', handleUpdate);
-      socket.off('complaintUpdated', handleUpdate);
+      socket.off("newComplaint", handleUpdate);
+      socket.off("complaintUpdated", handleUpdate);
     };
   }, [socket, fetchData]);
 

@@ -1,31 +1,25 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
-import io from 'socket.io-client';
-import { useUser } from './UserContext';
+import React, { useEffect, useState } from "react";
+import io from "socket.io-client";
+import { useUser } from "./shared";
 
-const SocketContext = createContext();
-
-export const useSocket = () => {
-  return useContext(SocketContext);
-};
-
+import { SocketContext } from "./shared";
 export const SocketProvider = ({ children }) => {
   const { user } = useUser();
   const [socket, setSocket] = useState(null);
 
   useEffect(() => {
     if (user) {
-      const newSocket = io('http://localhost:5000', {
-        query: { userId: user.id },
-      });
+      const newSocket = io({ withCredentials: true });
       setSocket(newSocket);
 
-      return () => newSocket.close();
+      return () => {
+        newSocket.close();
+        setSocket(null);
+      };
     }
   }, [user]);
 
   return (
-    <SocketContext.Provider value={socket}>
-      {children}
-    </SocketContext.Provider>
+    <SocketContext.Provider value={socket}>{children}</SocketContext.Provider>
   );
 };

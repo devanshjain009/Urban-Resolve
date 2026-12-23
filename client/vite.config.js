@@ -1,15 +1,12 @@
-import { defineConfig, searchForWorkspaceRoot } from "vite";
+import { defineConfig } from "vite";
 import tailwindcss from "@tailwindcss/vite";
-import path from 'path';
-
 export default defineConfig({
   plugins: [tailwindcss()],
   server: {
-    fs: {
-      allow: [
-        // Allow serving files from one level up to the project root
-        path.resolve(__dirname, '..'),
-      ],
+    proxy: {
+      "/api": "http://localhost:5000",
+      "/uploads": "http://localhost:5000",
+      "/socket.io": { target: "http://localhost:5000", ws: true },
     },
   },
 });

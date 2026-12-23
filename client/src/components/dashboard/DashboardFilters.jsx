@@ -1,15 +1,25 @@
-import React from 'react';
+import React from "react";
 
-const DashboardFilters = ({ filters, onFilterChange, onReset, user, availableFilters }) => (
+const DashboardFilters = ({
+  filters,
+  onFilterChange,
+  onReset,
+  user,
+  availableFilters,
+}) => (
   <section className="rounded-xl border border-slate-800 bg-slate-900/40 p-4">
-    <h2 className="mb-4 text-sm font-semibold uppercase tracking-wide text-slate-400">Filters</h2>
-    <div className={`grid grid-cols-1 gap-4 md:grid-cols-${availableFilters.length}`}>
+    <h2 className="mb-4 text-sm font-semibold uppercase tracking-wide text-slate-400">
+      Filters
+    </h2>
+    <div
+      className={`grid grid-cols-1 gap-4 ${availableFilters.length === 5 ? "md:grid-cols-5" : "md:grid-cols-3"}`}
+    >
       {availableFilters.map((field) => (
         <div key={field}>
           <label className="mb-1 block text-xs uppercase tracking-wide text-slate-500">
             {field.charAt(0).toUpperCase() + field.slice(1)}
           </label>
-          {field === 'status' ? (
+          {field === "status" ? (
             <select
               name="status"
               value={filters.status}
@@ -24,7 +34,7 @@ const DashboardFilters = ({ filters, onFilterChange, onReset, user, availableFil
               <option value="RESOLVED">Resolved</option>
               <option value="COMPLETED">Completed</option>
             </select>
-          ) : field === 'priority' ? (
+          ) : field === "priority" ? (
             <select
               name="priority"
               value={filters.priority}
@@ -43,7 +53,9 @@ const DashboardFilters = ({ filters, onFilterChange, onReset, user, availableFil
               name={field}
               value={filters[field]}
               onChange={onFilterChange}
-              placeholder={field === 'city' ? (user?.city || 'Enter City') : 'Enter value'}
+              placeholder={
+                field === "city" ? user?.city || "Enter City" : "Enter value"
+              }
               className="w-full rounded-lg border border-slate-700 bg-slate-900/80 px-3 py-2 text-sm text-slate-200"
             />
           )}

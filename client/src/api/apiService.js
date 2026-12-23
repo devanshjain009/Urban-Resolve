@@ -1,29 +1,29 @@
 // client/src/api/apiService.js
 import axios from "axios";
 
-const API_BASE_URL = "http://localhost:5000/api";
+const API_BASE_URL = "/api";
 
 const api = axios.create({
   baseURL: API_BASE_URL,
   withCredentials: true,
 });
 
-api.interceptors.request.use((config) => {
-  const token = localStorage.getItem("token");
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
-  }
-  return config;
-});
-
+api.interceptors.response.use(
+  (r) => r,
+  (err) => {
+    if (err.response?.status === 401)
+      window.dispatchEvent(new Event("session-ended"));
+    return Promise.reject(err);
+  },
+);
 /**
  * Helper: strip empty query params
  */
 const cleanParams = (params = {}) =>
   Object.fromEntries(
     Object.entries(params || {}).filter(
-      ([, v]) => v !== "" && v !== null && v !== undefined
-    )
+      ([, v]) => v !== "" && v !== null && v !== undefined,
+    ),
   );
 
 export const apiService = {
@@ -71,30 +71,13 @@ export const apiService = {
   },
 
   getCurrentUser: async () => {
-    const res = await api.get("/auth/me");
+    const res = await api.get("/auth/session");
     return res.data;
   },
 
-  verifyEmail: async (data) => {
-    const res = await api.post("/auth/verify-email", data);
-    return res.data;
-  },
-
-  forgotPassword: async (data) => {
-    const res = await api.post('/auth/forgot-password', data);
-    return res.data;
-  },
-
-  resetPassword: async (data) => {
-    const res = await api.post('/auth/reset-password', data);
-    return res.data;
-  },
-
-  // ===========================
-  // COMPLAINTS / ADMIN
-  // ===========================
-  // Fetch complaints — returns the raw payload the server sends.
-  // Caller (UI) should normalize if needed.
+  logout: () => api.post("/auth/logout"),
+  verifyComplaint: (id, action, notes) =>
+    api.patch("/complaints/" + id + "/verify", { action, notes }),
   getComplaints: async (params = {}) => {
     const res = await api.get("/complaints", { params: cleanParams(params) });
     return res.data;
@@ -126,7 +109,10 @@ export const apiService = {
       Object.entries(formDataObj).forEach(([k, v]) => {
         if (k === "location" && typeof v === "object") {
           fd.append(k, JSON.stringify(v));
-        } else if (k === "attachments" && (Array.isArray(v) || typeof v === "object")) {
+        } else if (
+          k === "attachments" &&
+          (Array.isArray(v) || typeof v === "object")
+        ) {
           fd.append(k, JSON.stringify(v));
         } else if (v !== undefined && v !== null) {
           fd.append(k, v);
@@ -164,7 +150,9 @@ export const apiService = {
 
   // Stats for admin (returns whatever server responds)
   getComplaintStats: async (params = {}) => {
-    const res = await api.get("/complaints/stats", { params: cleanParams(params) });
+    const res = await api.get("/complaints/stats", {
+      params: cleanParams(params),
+    });
     return res.data;
   },
 
@@ -190,12 +178,12 @@ export const apiService = {
   // NOTIFICATIONS
   // ===========================
   getNotifications: async () => {
-    const res = await api.get('/notifications');
+    const res = await api.get("/notifications");
     return res.data;
   },
 
   markNotificationsAsRead: async () => {
-    const res = await api.patch('/notifications/read');
+    const res = await api.patch("/notifications/read");
     return res.data;
   },
 

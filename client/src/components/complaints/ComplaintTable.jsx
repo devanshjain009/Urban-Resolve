@@ -58,9 +58,15 @@ const ComplaintTable = ({
             <th className="px-4 py-3 text-left font-medium">Status</th>
             <th className="px-4 py-3 text-left font-medium">Priority</th>
             <th className="px-4 py-3 text-left font-medium">Created</th>
-            <th className="px-4 py-3 text-left font-medium">Assigned Builder</th>
-            {showActions && <th className="px-4 py-3 text-left font-medium">Actions</th>}
-{!showActions && <th className="px-4 py-3 text-left font-medium">Manage</th>}
+            <th className="px-4 py-3 text-left font-medium">
+              Assigned Builder
+            </th>
+            {showActions && (
+              <th className="px-4 py-3 text-left font-medium">Actions</th>
+            )}
+            {!showActions && (
+              <th className="px-4 py-3 text-left font-medium">Manage</th>
+            )}
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-800/70">
@@ -76,7 +82,20 @@ const ComplaintTable = ({
                   )}
                 </div>
                 <div className="text-xs text-slate-500">
-                  {complaint.description?.slice(0, 110)}
+                  <details>
+                    <summary>Details</summary>
+                    {complaint.description}
+                    <p>{complaint.location?.address}</p>
+                    {complaint.attachments
+                      ?.filter((a) =>
+                        /^\/uploads\/complaints\/[a-f0-9]{24}$/.test(a),
+                      )
+                      .map((a) => (
+                        <a href={a} download key={a} className="text-teal-200">
+                          Download photo
+                        </a>
+                      ))}
+                  </details>
                 </div>
               </td>
               <td className="px-4 py-3 text-slate-300">
@@ -91,14 +110,18 @@ const ComplaintTable = ({
                   {complaint.status}
                 </span>
               </td>
-              <td className={`px-4 py-3 ${priorityColors[complaint.priority] ?? "text-slate-300"}`}>
+              <td
+                className={`px-4 py-3 ${priorityColors[complaint.priority] ?? "text-slate-300"}`}
+              >
                 {complaint.priority}
               </td>
               <td className="px-4 py-3 text-slate-400">
                 {new Date(complaint.createdAt).toLocaleString()}
               </td>
               <td className="px-4 py-3 text-slate-300 font-semibold">
-                {complaint.assignedTo?.companyName || complaint.assignedTo?.fullName || "Unassigned"}
+                {complaint.assignedTo?.companyName ||
+                  complaint.assignedTo?.fullName ||
+                  "Unassigned"}
               </td>
               {showActions && (
                 <td className="px-4 py-3">
@@ -107,7 +130,9 @@ const ComplaintTable = ({
                       <select
                         className="rounded-lg border border-slate-700 bg-slate-900/80 px-2 py-1 text-xs"
                         value={complaint.status}
-                        onChange={(e) => onStatusChange(complaint._id, e.target.value)}
+                        onChange={(e) =>
+                          onStatusChange(complaint._id, e.target.value)
+                        }
                       >
                         <option value="OPEN">OPEN</option>
                         <option value="IN_PROGRESS">IN_PROGRESS</option>
@@ -116,41 +141,61 @@ const ComplaintTable = ({
                         <option value="COMPLETED">COMPLETED</option>
                       </select>
                     )}
-                    {onAssign && (() => {
-                      const complaintCity = complaint.location?.city?.trim().toLowerCase();
-                      const matchingStaff = staffOptions.filter((s) => {
-                        if (!complaintCity || !s.city) return true;
-                        return s.city.trim().toLowerCase() === complaintCity;
-                      });
+                    {onAssign &&
+                      (() => {
+                        const complaintCity = complaint.location?.city
+                          ?.trim()
+                          .toLowerCase();
+                        const matchingStaff = staffOptions.filter((s) => {
+                          if (!complaintCity || !s.city) return true;
+                          return s.city.trim().toLowerCase() === complaintCity;
+                        });
 
-                      return (
-                        <select
-                          className="rounded-lg border border-slate-700 bg-slate-900/80 px-2 py-1 text-xs"
-                          value={complaint.assignedTo?._id ?? ""}
-                          onChange={(e) => onAssign(complaint._id, e.target.value)}
-                        >
-                          <option value="">Assign Builder</option>
-                          {matchingStaff.map((staff) => (
-                            <option key={staff._id} value={staff._id}>
-                              {staff.companyName || staff.fullName} ({staff.city || "No City"})
-                            </option>
-                          ))}
-                        </select>
-                      );
-                    })()}
+                        return (
+                          <select
+                            className="rounded-lg border border-slate-700 bg-slate-900/80 px-2 py-1 text-xs"
+                            value={complaint.assignedTo?._id ?? ""}
+                            onChange={(e) =>
+                              onAssign(complaint._id, e.target.value)
+                            }
+                          >
+                            <option value="">Assign Builder</option>
+                            {matchingStaff.map((staff) => (
+                              <option key={staff._id} value={staff._id}>
+                                {staff.companyName || staff.fullName} (
+                                {staff.city || "No City"})
+                              </option>
+                            ))}
+                          </select>
+                        );
+                      })()}
                   </div>
                 </td>
               )}
               {!showActions && (
                 <td className="px-4 py-3">
-                    <div className="flex flex-col gap-2">
-                        {complaint.status === 'OPEN' && (
-                            <button onClick={() => onStatusChange(complaint._id, 'IN_PROGRESS')} className="bg-sky-600 hover:bg-sky-700 text-white font-semibold py-1 px-3 rounded-md text-xs transition-all duration-200 shadow-md focus:outline-none focus:ring-2 focus:ring-sky-500 focus:ring-opacity-75">Start Work</button>
-                        )}
-                        {complaint.status === 'IN_PROGRESS' && (
-                            <button onClick={() => onStatusChange(complaint._id, 'COMPLETED')} className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-1 px-3 rounded-md text-xs transition-all duration-200 shadow-md focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-opacity-75">Mark Complete</button>
-                        )}
-                    </div>
+                  <div className="flex flex-col gap-2">
+                    {["OPEN", "ESCALATED"].includes(complaint.status) && (
+                      <button
+                        onClick={() =>
+                          onStatusChange(complaint._id, "IN_PROGRESS")
+                        }
+                        className="bg-sky-600 hover:bg-sky-700 text-white font-semibold py-1 px-3 rounded-md text-xs transition-all duration-200 shadow-md focus:outline-none focus:ring-2 focus:ring-sky-500 focus:ring-opacity-75"
+                      >
+                        Start Work
+                      </button>
+                    )}
+                    {complaint.status === "IN_PROGRESS" && (
+                      <button
+                        onClick={() =>
+                          onStatusChange(complaint._id, "COMPLETED")
+                        }
+                        className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-1 px-3 rounded-md text-xs transition-all duration-200 shadow-md focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-opacity-75"
+                      >
+                        Mark Complete
+                      </button>
+                    )}
+                  </div>
                 </td>
               )}
             </tr>

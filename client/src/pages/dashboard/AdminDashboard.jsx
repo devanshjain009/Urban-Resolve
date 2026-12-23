@@ -1,18 +1,18 @@
-import React, { useState, useEffect } from 'react';
-import useDashboardData from '../../hooks/useDashboardData';
-import { apiService } from '../../api/apiService';
-import ComplaintTable from '../../components/complaints/ComplaintTable';
-import DashboardHeader from '../../components/dashboard/DashboardHeader';
-import DashboardStats from '../../components/dashboard/DashboardStats';
-import DashboardFilters from '../../components/dashboard/DashboardFilters';
-import Pagination from '../../components/Pagination';
+import React, { useState, useEffect } from "react";
+import useDashboardData from "../../hooks/useDashboardData";
+import { apiService } from "../../api/apiService";
+import ComplaintTable from "../../components/complaints/ComplaintTable";
+import DashboardHeader from "../../components/dashboard/DashboardHeader";
+import DashboardStats from "../../components/dashboard/DashboardStats";
+import DashboardFilters from "../../components/dashboard/DashboardFilters";
+import Pagination from "../../components/Pagination";
 
 const defaultFilters = {
-  status: '',
-  priority: '',
-  type: '',
-  city: '',
-  search: '',
+  status: "",
+  priority: "",
+  type: "",
+  city: "",
+  search: "",
 };
 
 const AdminDashboard = () => {
@@ -31,10 +31,11 @@ const AdminDashboard = () => {
     setPage,
   } = useDashboardData(defaultFilters);
 
-  const [activeTab, setActiveTab] = useState('complaints'); // 'complaints' | 'pendingBuilders'
+  const [activeTab, setActiveTab] = useState("complaints"); // 'complaints' | 'pendingBuilders'
   const [pendingBuilders, setPendingBuilders] = useState([]);
   const [buildersLoading, setBuildersLoading] = useState(false);
-  const [actionMsg, setActionMsg] = useState('');
+  const [failure, fail] = useState("");
+  const [actionMsg, setActionMsg] = useState("");
 
   const fetchPendingBuilders = async () => {
     try {
@@ -42,7 +43,7 @@ const AdminDashboard = () => {
       const res = await apiService.getPendingBuilders();
       setPendingBuilders(res.builders || []);
     } catch (err) {
-      console.error('Failed to fetch pending builders:', err);
+      fail(err.message);
     } finally {
       setBuildersLoading(false);
     }
@@ -58,7 +59,7 @@ const AdminDashboard = () => {
   };
 
   const handleResetFilters = () => {
-    setFilters({ ...defaultFilters, city: user?.city || '' });
+    setFilters({ ...defaultFilters, city: user?.city || "" });
   };
 
   const handleStatusChange = async (id, status) => {
@@ -66,7 +67,7 @@ const AdminDashboard = () => {
       await apiService.updateComplaintStatus(id, { status });
       refreshData();
     } catch (err) {
-      console.error('Failed to update status', err);
+      fail(err.response?.data?.message || "Unable to change status");
     }
   };
 
@@ -75,35 +76,38 @@ const AdminDashboard = () => {
       await apiService.assignComplaint(complaintId, staffId);
       refreshData();
     } catch (err) {
-      console.error('Failed to assign complaint', err);
-      const errorMessage = err.response?.data?.message || err.message || 'An unknown error occurred.';
-      alert(`Error: ${errorMessage}`);
+      console.error("Failed to assign complaint", err);
+      const errorMessage =
+        err.response?.data?.message ||
+        err.message ||
+        "An unknown error occurred.";
+      fail(`Error: ${errorMessage}`);
     }
   };
 
   const handleApproveBuilder = async (id) => {
     try {
-      setActionMsg('');
+      setActionMsg("");
       const res = await apiService.approveBuilder(id);
       setActionMsg(res.message);
       fetchPendingBuilders();
       refreshData();
     } catch (err) {
       console.error(err);
-      alert(err.response?.data?.message || 'Failed to approve builder');
+      fail(err.response?.data?.message || "Failed to approve builder");
     }
   };
 
   const handleRejectBuilder = async (id) => {
     try {
-      setActionMsg('');
+      setActionMsg("");
       const res = await apiService.rejectBuilder(id);
       setActionMsg(res.message);
       fetchPendingBuilders();
       refreshData();
     } catch (err) {
       console.error(err);
-      alert(err.response?.data?.message || 'Failed to reject builder');
+      fail(err.response?.data?.message || "Failed to reject builder");
     }
   };
 
@@ -111,18 +115,23 @@ const AdminDashboard = () => {
     try {
       const blob = await apiService.exportComplaintsCsv(filters);
       const url = window.URL.createObjectURL(blob);
-      const link = document.createElement('a');
+      const link = document.createElement("a");
       link.href = url;
       link.download = `complaints-admin-${Date.now()}.csv`;
       link.click();
       window.URL.revokeObjectURL(url);
     } catch (err) {
-      console.error('Failed to export CSV', err);
+      fail(
+        err.response?.status === 404
+          ? "No matching reports to export."
+          : "Export unavailable.",
+      );
     }
   };
 
   return (
     <div className="space-y-6">
+      {failure && <p role="alert">{failure}</p>}
       {error && (
         <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 text-sm text-rose-200">
           {error}
@@ -144,21 +153,21 @@ const AdminDashboard = () => {
       {/* Tabs */}
       <div className="flex gap-4 border-b border-slate-800 pb-2">
         <button
-          onClick={() => setActiveTab('complaints')}
+          onClick={() => setActiveTab("complaints")}
           className={`pb-2 px-4 text-sm font-bold border-b-2 transition-all ${
-            activeTab === 'complaints'
-              ? 'border-teal-400 text-teal-300'
-              : 'border-transparent text-slate-400 hover:text-white'
+            activeTab === "complaints"
+              ? "border-teal-400 text-teal-300"
+              : "border-transparent text-slate-400 hover:text-white"
           }`}
         >
           Municipal Complaints
         </button>
         <button
-          onClick={() => setActiveTab('pendingBuilders')}
+          onClick={() => setActiveTab("pendingBuilders")}
           className={`pb-2 px-4 text-sm font-bold border-b-2 transition-all flex items-center gap-2 ${
-            activeTab === 'pendingBuilders'
-              ? 'border-teal-400 text-teal-300'
-              : 'border-transparent text-slate-400 hover:text-white'
+            activeTab === "pendingBuilders"
+              ? "border-teal-400 text-teal-300"
+              : "border-transparent text-slate-400 hover:text-white"
           }`}
         >
           Builder Approvals
@@ -170,14 +179,14 @@ const AdminDashboard = () => {
         </button>
       </div>
 
-      {activeTab === 'complaints' ? (
+      {activeTab === "complaints" ? (
         <>
           <DashboardFilters
             filters={filters}
             onFilterChange={handleFilterChange}
             onReset={handleResetFilters}
             user={user}
-            availableFilters={['status', 'priority', 'type', 'city', 'search']}
+            availableFilters={["status", "priority", "type", "city", "search"]}
           />
 
           {stats && <DashboardStats stats={stats} />}
@@ -192,13 +201,19 @@ const AdminDashboard = () => {
               showActions
               staffOptions={staffMembers}
             />
-            <Pagination page={page} totalPages={totalPages} onPageChange={setPage} />
+            <Pagination
+              page={page}
+              totalPages={totalPages}
+              onPageChange={setPage}
+            />
           </section>
         </>
       ) : (
         <section className="space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="text-lg font-bold text-white">Pending Builder & Contractor Applications</h2>
+            <h2 className="text-lg font-bold text-white">
+              Pending Builder & Contractor Applications
+            </h2>
             <button
               onClick={fetchPendingBuilders}
               className="text-xs text-teal-400 hover:underline cursor-pointer"
@@ -208,7 +223,9 @@ const AdminDashboard = () => {
           </div>
 
           {buildersLoading ? (
-            <div className="p-8 text-center text-slate-400 text-sm">Loading pending applications...</div>
+            <div className="p-8 text-center text-slate-400 text-sm">
+              Loading pending applications...
+            </div>
           ) : pendingBuilders.length === 0 ? (
             <div className="rounded-xl border border-slate-800 bg-slate-900/40 p-8 text-center text-slate-400">
               No pending Builder applications requiring verification.
@@ -226,7 +243,9 @@ const AdminDashboard = () => {
                         <h3 className="text-lg font-bold text-white">
                           {builder.companyName || builder.fullName}
                         </h3>
-                        <p className="text-xs text-slate-400">Contact: {builder.fullName}</p>
+                        <p className="text-xs text-slate-400">
+                          Contact: {builder.fullName}
+                        </p>
                       </div>
                       <span className="px-2 py-1 rounded bg-amber-500/20 text-amber-300 text-xs font-bold border border-amber-500/30 uppercase">
                         PENDING
@@ -234,16 +253,28 @@ const AdminDashboard = () => {
                     </div>
 
                     <div className="text-xs text-slate-300 space-y-1 pt-2 border-t border-slate-800/80">
-                      <div><strong>City:</strong> {builder.city || 'N/A'}</div>
-                      <div><strong>Email:</strong> {builder.email}</div>
-                      <div><strong>Phone:</strong> {builder.contactPhone || 'N/A'}</div>
-                      <div><strong>Experience:</strong> {builder.experienceYears || 0} years</div>
+                      <div>
+                        <strong>City:</strong> {builder.city || "N/A"}
+                      </div>
+                      <div>
+                        <strong>Email:</strong> {builder.email}
+                      </div>
+                      <div>
+                        <strong>Phone:</strong> {builder.contactPhone || "N/A"}
+                      </div>
+                      <div>
+                        <strong>Experience:</strong>{" "}
+                        {builder.experienceYears || 0} years
+                      </div>
                       {builder.categories && builder.categories.length > 0 && (
                         <div>
-                          <strong>Categories:</strong>{' '}
+                          <strong>Categories:</strong>{" "}
                           <div className="flex flex-wrap gap-1 mt-1">
                             {builder.categories.map((cat) => (
-                              <span key={cat} className="bg-slate-800 text-teal-300 px-2 py-0.5 rounded text-[10px] border border-slate-700">
+                              <span
+                                key={cat}
+                                className="bg-slate-800 text-teal-300 px-2 py-0.5 rounded text-[10px] border border-slate-700"
+                              >
                                 {cat}
                               </span>
                             ))}
@@ -255,7 +286,13 @@ const AdminDashboard = () => {
                     {builder.certificate ? (
                       <div className="pt-2">
                         <a
-                          href={`http://localhost:5000${builder.certificate}`}
+                          href={
+                            /^\/uploads\/certificates\/[a-f0-9]{24}$/.test(
+                              builder.certificate,
+                            )
+                              ? builder.certificate
+                              : undefined
+                          }
                           target="_blank"
                           rel="noreferrer"
                           className="inline-flex items-center gap-1.5 text-xs text-teal-400 hover:text-teal-300 underline font-semibold"
@@ -264,7 +301,9 @@ const AdminDashboard = () => {
                         </a>
                       </div>
                     ) : (
-                      <div className="text-xs text-slate-500 italic pt-2">No certificate document uploaded</div>
+                      <div className="text-xs text-slate-500 italic pt-2">
+                        No certificate document uploaded
+                      </div>
                     )}
                   </div>
 

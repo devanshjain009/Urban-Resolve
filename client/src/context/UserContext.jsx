@@ -1,112 +1,61 @@
-import React, { createContext, useContext, useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
-import { apiService } from "../api/apiService.js";
-
-// 1. Create the context object to hold shared state
-const UserContext = createContext();
-
-// 2. Create the Provider component that will wrap the application
-export const UserProvider = ({ children }) => {
-  const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(true);
+import { apiService } from "../api/apiService";
+import { Context } from "./shared";
+export function UserProvider({ children }) {
+  const [user, setUser] = useState(null),
+    [loading, setLoading] = useState(true);
   const navigate = useNavigate();
-
-  // On initial app load, check for an existing session in localStorage
   useEffect(() => {
-    const token = localStorage.getItem("token");
-    const userData = localStorage.getItem("user");
-
-    if (token && userData) {
-      try {
-        const parsedUser = JSON.parse(userData);
-        setUser(parsedUser);
-      } catch (error) {
-        console.error("Failed to parse user data from localStorage", error);
-        localStorage.clear();
-      }
-    }
-    setLoading(false);
-  }, []);
-
-  // --- LOGIN ---
-  const login = async (email, password) => {
-    try {
-      const data = await apiService.login(email, password);
-
-      localStorage.setItem("token", data.token);
-      localStorage.setItem("user", JSON.stringify(data.user));
-      setUser(data.user);
-      return { success: true };
-    } catch (error) {
-      console.error("Login failed:", error);
-      return { success: false, message: error.message || "Login failed" };
-    }
-  };
-
-  // --- REGISTER (supports User, Admin, and Builder with certificate) ---
-  const register = async (userData, certFile) => {
-    try {
-      const data = await apiService.register(userData, certFile);
-      if (data.token && data.user) {
-        localStorage.setItem("token", data.token);
-        localStorage.setItem("user", JSON.stringify(data.user));
-        setUser(data.user);
-      }
-      return {
-        success: true,
-        user: data.user,
-        approvalStatus: data.approvalStatus,
-        message: data.message,
-      };
-    } catch (error) {
-      console.error("Registration failed:", error.response?.data || error);
-      return {
-        success: false,
-        message: error.response?.data?.message || "Registration failed",
-      };
-    }
-  };
-
-  // --- LOGOUT ---
-  const logout = () => {
+    let active = true;
     localStorage.removeItem("token");
     localStorage.removeItem("user");
+    apiService
+      .getCurrentUser()
+      .then((data) => {
+        if (active) setUser(data);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    const expired = () => setUser(null);
+    window.addEventListener("session-ended", expired);
+    return () => {
+      active = false;
+      window.removeEventListener("session-ended", expired);
+    };
+  }, []);
+  const authenticate = async (operation, ...args) => {
+    try {
+      const result = await operation(...args);
+      if (result.approvalStatus !== "PENDING") setUser(result.user);
+      return { ...result, success: true };
+    } catch (err) {
+      return {
+        success: false,
+        message:
+          err.response?.data?.message ||
+          "Unable to reach the service. Please try again.",
+      };
+    }
+  };
+  const logout = useCallback(async () => {
+    await apiService.logout();
     setUser(null);
     navigate("/login");
-  };
-
-  // --- AUTH HELPERS ---
-  const isAuthenticated = () => !!user;
-
-  const isAuthorized = (requiredRole) => {
-    if (!user) return false;
-    if (user.role === "Admin") return true;
-    return user.role === requiredRole;
-  };
-
-  const value = {
-    user,
-    setUser,
-    loading,
-    login,
-    register,
-    logout,
-    isAuthenticated,
-    isAuthorized,
-  };
-
+  }, [navigate]);
   return (
-    <UserContext.Provider value={value}>
-      {!loading && children}
-    </UserContext.Provider>
+    <Context.Provider
+      value={{
+        user,
+        logout,
+        loading,
+        login: (...args) => authenticate(apiService.login, ...args),
+        register: (...args) => authenticate(apiService.register, ...args),
+      }}
+    >
+      {loading ? <div className="boot">Opening Urban Resolve…</div> : children}
+    </Context.Provider>
   );
-};
-
-// 3. Custom hook for easy access
-export const useUser = () => {
-  const context = useContext(UserContext);
-  if (context === undefined) {
-    throw new Error("useUser must be used within a UserProvider");
-  }
-  return context;
-};
+}
