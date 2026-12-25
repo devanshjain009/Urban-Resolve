@@ -1,249 +1,228 @@
-const { upload, saveWithFile } = require("../middleware/files");
-const { signIn } = require("../middleware/auth");
+const demo = require("../services/demo");
+const bcrypt = require("bcryptjs");
+const { membership } = require("../services/cities");
+const { signIn, cookieOptions } = require("../middleware/auth");
 const User = require("../models/user.model");
 const generateToken = require("../utils/generateToken");
+const { record } = require("../services/audit");
+const {
+  checkPassword,
+  emailAddress,
+  fail,
+  errors,
+  sendCode,
+  verifyCode,
+} = require("../services/challenges");
+const mfa = require("../services/mfa");
+const google = require("../services/google");
+const invitations = require("../services/invitations");
+const mail = require("../services/mail");
 
-exports.uploadCertificateMiddleware = upload("certificate");
-// REGISTER USER OR BUILDER
+// Use the same password comparison cost when there is no password account.
+const dummyHash = bcrypt.hashSync(
+  require("node:crypto").randomBytes(32).toString("hex"),
+  12,
+);
+function profile(user) {
+  const {
+    id,
+    fullName,
+    email,
+    role,
+    city,
+    department,
+    ward,
+    level,
+    profession,
+    approvalStatus,
+    isEmailVerified,
+    mfaEnabled,
+  } = user;
+  return {
+    id,
+    _id: id,
+    fullName,
+    email,
+    role,
+    city,
+    department,
+    ward,
+    level,
+    profession,
+    approvalStatus,
+    isEmailVerified,
+    mfaEnabled,
+  };
+}
+function resident(body) {
+  if (body.role !== undefined && body.role !== "User")
+    fail("Only residents can register.", 403);
+  const home = membership(body.city);
+  if (
+    !home ||
+    typeof body.fullName !== "string" ||
+    !body.fullName.trim() ||
+    body.fullName.length > 160
+  )
+    fail("Enter your name and home city.");
+  return { fullName: body.fullName.trim(), city: home.city, role: "User" };
+}
+async function session(res, user, status = 200) {
+  if (
+    !demo.ready(user) ||
+    user.approvalStatus !== "APPROVED" ||
+    !["User", "Staff", "Admin"].includes(user.role)
+  )
+    fail("Account inactive. Contact your municipality.", 403);
+  await record(status === 201 ? "account.registered" : "login.success", user);
+  signIn(res, generateToken(user));
+  res.status(status).json({ user: profile(user) });
+}
 exports.register = async (req, res) => {
-  try {
-    let {
-      fullName,
-      email,
-      password,
-      role,
-      city,
-      profession,
-      companyName,
-      experienceYears,
-      categories,
-      contactPhone,
-    } = req.body;
-
-    if (!["User", "Builder"].includes(role))
-      return res.status(403).json({ message: "Choose citizen or builder." });
-    if (
-      ![fullName, email, password, city].every(
-        (v) => typeof v === "string" && v.trim() && v.length <= 160,
-      ) ||
-      Buffer.byteLength(password) > 72 ||
-      !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())
-    )
-      return res
-        .status(400)
-        .json({ message: "Check your name, email, city and password." });
-    email = email.trim().toLowerCase();
-    if ((role === "Builder") !== Boolean(req.file))
-      return res
-        .status(400)
-        .json({ message: "A certificate is required for builders only." });
-    // ✅ Password strength check
-    const passwordRegex =
-      /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&]).{8,}$/;
-    if (!passwordRegex.test(password)) {
-      return res.status(400).json({
-        message:
-          "Password is not strong enough. It must be at least 8 characters long and include at least one uppercase letter, one lowercase letter, one number, and one special character.",
-      });
-    }
-
-    const finalRole = role;
-    const approvalStatus = role === "Builder" ? "PENDING" : "APPROVED";
-    if (typeof categories === "string") {
-      try {
-        categories = JSON.parse(categories);
-      } catch (e) {
-        categories = [categories];
-      }
-    }
-
-    // ✅ Check if user exists
-    const existingUser = await User.findOne({
-      email: email.trim().toLowerCase(),
-    });
-    if (existingUser) {
-      return res
-        .status(400)
-        .json({ message: "User with this email already exists" });
-    }
-
-    // ✅ Create user
-    const user = new User({
-      fullName,
-      email,
-      password,
-      role: finalRole,
-      city: city?.trim() || "Unknown",
-      profession: profession || null,
-      companyName: companyName || fullName,
-      experienceYears: Number(experienceYears) || 0,
-      categories: Array.isArray(categories) ? categories : [],
-      contactPhone: contactPhone || "",
-
-      approvalStatus,
-      isEmailVerified: false,
-    });
-
-    await saveWithFile(user, req.file, "certificates");
-
-    if (finalRole === "Builder") {
-      return res.status(201).json({
-        success: true,
-        message:
-          "Builder registration submitted successfully! Your account is pending Admin verification.",
-        approvalStatus: "PENDING",
-        user: {
-          id: user._id,
-          fullName: user.fullName,
-          email: user.email,
-          role: user.role,
-          companyName: user.companyName,
-          approvalStatus: user.approvalStatus,
-        },
-      });
-    }
-
-    signIn(res, generateToken(user._id));
-
-    res.status(201).json({
-      success: true,
-      message: "Registration successful.",
-
-      user: {
-        id: user._id,
-        fullName: user.fullName,
-        email: user.email,
-        role: user.role,
-        city: user.city,
-      },
-    });
-  } catch (error) {
-    res.status(500).json({ message: "Server error during registration" });
+  const details = resident(req.body);
+  const email = emailAddress(req.body.email);
+  const { code, password } = req.body;
+  if (code === undefined) {
+    if (demo.local() && email === demo.email) fail("Use Sign in for the demo administrator.");
+    await sendCode("signup", email);
+    return res.status(202).json({ step: "signup-code" });
   }
+  checkPassword(password);
+  await verifyCode("signup", email, code);
+  if (await User.exists({ email }))
+    fail(
+      "This address is already registered. Sign in with your original method.",
+      409,
+    );
+  const user = await User.create({
+    ...details,
+    email,
+    password,
+    isEmailVerified: true,
+  });
+  return session(res, user, 201);
 };
-
-// LOGIN USER
 exports.login = async (req, res) => {
-  try {
-    const { email, password } = req.body;
-
-    if (
-      typeof email !== "string" ||
-      typeof password !== "string" ||
-      !password ||
-      Buffer.byteLength(password) > 72
-    ) {
-      return res
-        .status(400)
-        .json({ message: "Please provide email and password" });
+  const email = emailAddress(req.body.email);
+  const { password, code } = req.body;
+  const user = await User.findOne({ email }).select(
+    "+password +sessionVersion",
+  );
+  if (
+    typeof password !== "string" ||
+    !password ||
+    Buffer.byteLength(password) > 72 ||
+    !(await bcrypt.compare(password, user?.password || dummyHash)) ||
+    !user?.password
+  ) {
+    await record("login.failed", user, { threshold: 5, subject: email });
+    fail("Invalid credentials.");
+  }
+  if (
+    user.approvalStatus !== "APPROVED" ||
+    !["User", "Staff", "Admin"].includes(user.role)
+  )
+    fail("Account inactive. Contact your municipality.", 403);
+  if (user.demoAdmin) return session(res, user);
+  // First access to an existing account and re-enrolment require inbox access.
+  if (!user.isEmailVerified || (user.role !== "User" && !user.mfaEnabled)) {
+    if (code === undefined) {
+      await sendCode("login", email, user);
+      return res.status(202).json({ step: "login-code" });
     }
-
-    const user = await User.findOne({ email: email.trim().toLowerCase() });
-    if (!user) {
-      return res.status(400).json({ message: "Invalid credentials" });
-    }
-
-    const isMatch = await user.comparePassword(password);
-    if (!isMatch) {
-      return res.status(400).json({ message: "Invalid credentials" });
-    }
-
-    // ✅ Builder verification status check
-    if (user.role === "Builder" && user.approvalStatus !== "APPROVED") {
-      const msg =
-        user.approvalStatus === "REJECTED"
-          ? "Your Builder registration application was rejected by the Admin."
-          : "Your Builder account is pending Admin verification and approval.";
-
-      return res
-        .status(403)
-        .json({ message: msg, approvalStatus: user.approvalStatus });
-    }
-
-    signIn(res, generateToken(user._id));
-
-    res.status(200).json({
-      user: {
-        id: user._id,
-        fullName: user.fullName,
-        email: user.email,
-        role: user.role,
-        city: user.city,
-        companyName: user.companyName,
-        approvalStatus: user.approvalStatus,
-      },
+    await verifyCode("login", email, code, user);
+    user.isEmailVerified = true;
+    await user.save();
+    await record("email.verified", user);
+  }
+  if (user.role !== "User") return res.status(202).json(await mfa.begin(user));
+  return session(res, user);
+};
+exports.secondFactor = async (req, res) =>
+  session(res, await mfa.complete(req.body));
+exports.accept = async (req, res) => {
+  const user = await invitations.accept(req.body);
+  res.status(202).json(await mfa.begin(user));
+};
+exports.forgot = async (req, res) => {
+  const email = emailAddress(req.body.email);
+  if (!mail.available()) fail(errors.mail, 503);
+  const user = await User.findOne({
+    email,
+    isEmailVerified: true,
+    approvalStatus: "APPROVED",
+    password: { $exists: true },
+  }).select("+sessionVersion");
+  // Do not reveal account existence through SMTP latency or delivery errors.
+  res.status(202).json({
+    step: "reset",
+    message:
+      "If this email has a verified password account, a code will arrive shortly.",
+  });
+  if (user)
+    await sendCode("reset", email, user).catch(() =>
+      record("reset.delivery_failed", user, { flag: true }),
+    );
+};
+exports.reset = async (req, res) => {
+  const email = emailAddress(req.body.email);
+  const { password, code } = req.body;
+  checkPassword(password);
+  const user = await User.findOne({
+    email,
+    isEmailVerified: true,
+    approvalStatus: "APPROVED",
+    password: { $exists: true },
+  }).select("+sessionVersion");
+  if (!user) fail(errors.invalid);
+  await verifyCode("reset", email, code, user);
+  const updated = await User.updateOne(
+    { _id: user.id, sessionVersion: user.sessionVersion || { $in: [0, null] } },
+    {
+      $set: { password: await bcrypt.hash(password, 12) },
+      $inc: { sessionVersion: 1 },
+    },
+  );
+  if (!updated.modifiedCount) fail(errors.invalid);
+  req.io.in(user.id).disconnectSockets(true);
+  await record("password.reset", user);
+  res.status(200).json({
+    step: "login",
+    message: "Password updated. Sign in with your new password.",
+  });
+};
+exports.google = async (req, res) => {
+  const identity = await google.identity(req);
+  const existing = await User.findOne({ googleId: identity.googleId }).select(
+    "+sessionVersion",
+  );
+  if (existing) {
+    if (existing.role !== "User" || existing.email !== identity.email)
+      fail("Use your original sign-in method.", 403);
+    res.clearCookie(google.cookie, cookieOptions);
+    return session(res, existing);
+  }
+  if (await User.exists({ email: identity.email }))
+    fail(
+      "This address already has an account. Use your original sign-in method.",
+      409,
+    );
+  if (req.body.city === undefined)
+    return res.status(202).json({
+      step: "google-city",
+      fullName: identity.fullName,
+      email: identity.email,
     });
-  } catch (error) {
-    res.status(500).json({ message: "Server error during login" });
-  }
+  const user = await User.create({
+    ...identity,
+    ...resident(req.body),
+    isEmailVerified: true,
+  });
+  res.clearCookie(google.cookie, cookieOptions);
+  return session(res, user, 201);
 };
-
-// GET CURRENT USER PROFILE
 exports.getMe = async (req, res) => {
-  try {
-    const user = await User.findById(req.user.id).select("-password");
-    if (!user) return res.status(404).json({ message: "User not found" });
-    res.status(200).json(user);
-  } catch (error) {
-    res.status(500).json({ message: "Server error fetching user profile" });
-  }
-};
-
-// --- ADMIN: GET PENDING BUILDERS ---
-exports.getPendingBuilders = async (req, res) => {
-  try {
-    const builders = await User.find({
-      role: "Builder",
-      approvalStatus: "PENDING",
-    }).select("-password");
-    res.status(200).json({ builders });
-  } catch (error) {
-    res.status(500).json({ message: "Failed to fetch pending builders" });
-  }
-};
-
-// --- ADMIN: APPROVE BUILDER ---
-exports.approveBuilder = async (req, res) => {
-  try {
-    const { id } = req.params;
-    const builder = await User.findById(id).select("-password");
-    if (!builder || builder.role !== "Builder") {
-      return res.status(404).json({ message: "Builder not found" });
-    }
-
-    builder.approvalStatus = "APPROVED";
-    await builder.save();
-
-    res
-      .status(200)
-      .json({
-        message: `Builder "${builder.companyName || builder.fullName}" approved successfully.`,
-        builder,
-      });
-  } catch (error) {
-    res.status(500).json({ message: "Failed to approve builder" });
-  }
-};
-
-// --- ADMIN: REJECT BUILDER ---
-exports.rejectBuilder = async (req, res) => {
-  try {
-    const { id } = req.params;
-    const builder = await User.findById(id).select("-password");
-    if (!builder || builder.role !== "Builder") {
-      return res.status(404).json({ message: "Builder not found" });
-    }
-
-    builder.approvalStatus = "REJECTED";
-    await builder.save();
-    req.io?.in(builder.id).disconnectSockets(true);
-    res
-      .status(200)
-      .json({
-        message: `Builder "${builder.companyName || builder.fullName}" rejected.`,
-        builder,
-      });
-  } catch (error) {
-    res.status(500).json({ message: "Failed to reject builder" });
-  }
+  const user = await User.findById(req.user.id);
+  if (!user) fail("Please sign in again.", 401);
+  res.json(profile(user));
 };

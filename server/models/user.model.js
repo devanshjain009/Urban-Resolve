@@ -17,7 +17,10 @@ const userSchema = new mongoose.Schema(
     },
     password: {
       type: String,
-      required: true,
+      required: function () {
+        return !this.googleId;
+      },
+      select: false,
       minlength: 6,
     },
     city: {
@@ -28,26 +31,9 @@ const userSchema = new mongoose.Schema(
       type: String,
       default: null,
     },
-    // --- Builder / Contractor Specific Fields ---
-    companyName: {
-      type: String,
-      trim: true,
-    },
-    certificate: {
-      type: String, // URL / File path to certificate document
-    },
-    experienceYears: {
-      type: Number,
-      default: 0,
-    },
-    categories: {
-      type: [String],
-      default: [],
-    },
-    contactPhone: {
-      type: String,
-      trim: true,
-    },
+    department: String,
+    level: Number,
+    ward: String,
     approvalStatus: {
       type: String,
       enum: ["PENDING", "APPROVED", "REJECTED"],
@@ -55,17 +41,20 @@ const userSchema = new mongoose.Schema(
     },
     role: {
       type: String,
-      enum: ["User", "Builder", "Staff", "Admin"],
+      enum: ["User", "Staff", "Admin"],
       default: "User",
     },
     isEmailVerified: {
       type: Boolean,
       default: false,
     },
-    emailVerificationToken: { type: String, select: false },
-    emailVerificationExpires: Date,
-    passwordResetToken: { type: String, select: false },
-    passwordResetExpires: Date,
+
+    demoAdmin: Boolean,
+    googleId: { type: String, unique: true, sparse: true, select: false },
+    sessionVersion: { type: Number, default: 0, select: false },
+    mfaSecret: { type: String, select: false },
+    lastCounter: { type: Number, select: false },
+    mfaEnabled: { type: Boolean, default: false },
   },
   {
     timestamps: true,
@@ -74,7 +63,7 @@ const userSchema = new mongoose.Schema(
 
 // Hash password before saving
 userSchema.pre("save", async function () {
-  if (this.isModified("password"))
+  if (this.password && this.isModified("password"))
     this.password = await bcrypt.hash(this.password, 12);
 });
 // Compare password
