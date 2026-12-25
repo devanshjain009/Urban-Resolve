@@ -25,14 +25,14 @@ const PasswordStrengthIndicator = ({ password }) => {
   const hasLowerCase = /[a-z]/.test(password);
   const hasUpperCase = /[A-Z]/.test(password);
   const hasNumber = /\d/.test(password);
-  const hasSpecialChar = /[@$!%*?&]/.test(password);
-  const isLongEnough = password.length >= 8;
+  const hasSpecialChar = /[^\w\s]|_/.test(password);
+  const isLongEnough = password.length >= 12;
 
   return (
     <ul className="text-sm space-y-1 mt-2">
       <PasswordRequirement
         isValid={isLongEnough}
-        text="At least 8 characters"
+        text="At least 12 characters"
       />
       <PasswordRequirement
         isValid={hasLowerCase}
@@ -43,10 +43,7 @@ const PasswordStrengthIndicator = ({ password }) => {
         text="Contains an uppercase letter"
       />
       <PasswordRequirement isValid={hasNumber} text="Contains a number" />
-      <PasswordRequirement
-        isValid={hasSpecialChar}
-        text="Contains a special character (@$!%*?&)"
-      />
+      <PasswordRequirement isValid={hasSpecialChar} text="Contains a symbol" />
     </ul>
   );
 };

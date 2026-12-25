@@ -4,8 +4,7 @@ import { useUser, dashboard } from "./context/shared";
 import { SocketProvider } from "./context/SocketContext";
 import Layout from "./components/layout/Layout";
 import Home from "./pages/HomePage";
-import Login from "./pages/LoginPage";
-import Register from "./pages/RegisterPage";
+import AuthPage from "./pages/LoginPage";
 const Report = lazy(() => import("./pages/ComplaintForm"));
 const Citizen = lazy(() => import("./pages/dashboard/CitizenDashboard"));
 const Staff = lazy(() => import("./pages/dashboard/StaffDashboard"));
@@ -45,10 +44,18 @@ export default function App() {
             />
             <Route
               path="dashboard/staff"
-              element={guard(["Staff", "Builder"], <Staff />)}
+              element={guard(["Staff"], <Staff />)}
             />
-            <Route path="login" element={<Login />} />
-            <Route path="register" element={<Register />} />
+            <Route path="login" element={<AuthPage initial="login" />} />
+            <Route path="register" element={<AuthPage initial="register" />} />
+            <Route
+              path="forgot-password"
+              element={<AuthPage initial="forgot" />}
+            />
+            <Route
+              path="accept-invite"
+              element={<AuthPage initial="invite" />}
+            />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         </Routes>

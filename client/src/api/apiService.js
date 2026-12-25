@@ -30,46 +30,33 @@ export const apiService = {
   // ===========================
   // AUTH
   // ===========================
-  register: async (userData, certFile) => {
-    if (certFile || (userData && typeof userData === "object")) {
-      const fd = new FormData();
-      Object.entries(userData).forEach(([k, v]) => {
-        if (k === "categories" && Array.isArray(v)) {
-          fd.append(k, JSON.stringify(v));
-        } else if (v !== undefined && v !== null) {
-          fd.append(k, v);
-        }
-      });
-      if (certFile) fd.append("certificate", certFile);
-      const res = await api.post("/auth/register", fd, {
-        headers: { "Content-Type": "multipart/form-data" },
-      });
-      return res.data;
-    }
-    const res = await api.post("/auth/register", userData);
-    return res.data;
-  },
-
-  getPendingBuilders: async () => {
-    const res = await api.get("/auth/builders/pending");
-    return res.data;
-  },
-
-  approveBuilder: async (id) => {
-    const res = await api.patch(`/auth/builders/${id}/approve`);
-    return res.data;
-  },
-
-  rejectBuilder: async (id) => {
-    const res = await api.patch(`/auth/builders/${id}/reject`);
-    return res.data;
-  },
-
-  login: async (email, password) => {
-    const res = await api.post("/auth/login", { email, password });
-    return res.data;
-  },
-
+  authOptions: async (signal) =>
+    (await api.get("/auth/options", { signal })).data,
+  authenticate: async (action, data) =>
+    (await api.post("/auth/" + action, data, { timeout: 40000 })).data,
+  audit: async (flagged) =>
+    (await api.get("/audit", { params: { flagged } })).data,
+  locate: async (coordinates) =>
+    (await api.post("/complaints/locate", { coordinates })).data,
+  citySuggestions: async () =>
+    (await api.get("/public/cities?include=places", { timeout: 10000 })).data,
+  cities: async () =>
+    (await api.get("/public/cities", { timeout: 10000 })).data,
+  detectCity: async (coordinates, signal) =>
+    (
+      await api.post(
+        "/public/cities/detect",
+        { coordinates },
+        { timeout: 10000, signal },
+      )
+    ).data,
+  posts: async (city) =>
+    (await api.get("/staff/posts", { params: { city } })).data,
+  addOfficer: async (data) => (await api.post("/staff", data)).data,
+  feed: async (page) =>
+    (await api.get("/complaints/feed", { params: { page } })).data,
+  comment: async (id, text) =>
+    (await api.post("/complaints/" + id + "/comments", { text })).data,
   getCurrentUser: async () => {
     const res = await api.get("/auth/session");
     return res.data;
@@ -97,7 +84,9 @@ export const apiService = {
 
   // Support an existing complaint
   supportComplaint: async (id) => {
-    const res = await api.post(`/complaints/${id}/support`);
+    const res = await api.post(`/complaints/${id}/support`, null, {
+      timeout: 15000,
+    });
     return res.data;
   },
 

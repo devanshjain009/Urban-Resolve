@@ -26,10 +26,10 @@ export function UserProvider({ children }) {
       window.removeEventListener("session-ended", expired);
     };
   }, []);
-  const authenticate = async (operation, ...args) => {
+  const authenticate = async (action, data) => {
     try {
-      const result = await operation(...args);
-      if (result.approvalStatus !== "PENDING") setUser(result.user);
+      const result = await apiService.authenticate(action, data);
+      if (result.user) setUser(result.user);
       return { ...result, success: true };
     } catch (err) {
       return {
@@ -51,8 +51,7 @@ export function UserProvider({ children }) {
         user,
         logout,
         loading,
-        login: (...args) => authenticate(apiService.login, ...args),
-        register: (...args) => authenticate(apiService.register, ...args),
+        authenticate,
       }}
     >
       {loading ? <div className="boot">Opening Urban Resolve…</div> : children}
