@@ -31,7 +31,7 @@ router.get("/heatmap", complaintController.getHeatmapData);
 router.get(
   "/stats",
   protect,
-  requireRole("Admin", "Staff", "Builder"),
+  requireRole("Admin", "Staff"),
   complaintController.getComplaintStats,
 );
 router.get(
@@ -44,7 +44,18 @@ router.get(
 router.get("/", protect, complaintController.getComplaints);
 
 // 🔍 Check duplicates
-router.post("/check-duplicates", protect, complaintController.checkDuplicates);
+router.post(
+  "/locate",
+  protect,
+  requireRole("User"),
+  complaintController.previewLocation,
+);
+router.post(
+  "/check-duplicates",
+  protect,
+  requireRole("User"),
+  complaintController.checkDuplicates,
+);
 
 // ➕ Support a complaint
 router.post(
@@ -55,6 +66,9 @@ router.post(
 );
 
 // 📋 Get single complaint by ID
+const feed = require("../controller/feed");
+router.get("/feed", protect, requireRole("User"), feed.list);
+router.post("/:id/comments", protect, requireRole("User"), feed.comment);
 router.get("/:id", protect, complaintController.getComplaintById);
 
 // 👷 Assign complaint to staff (Admin only)
@@ -69,7 +83,7 @@ router.patch(
 router.patch(
   "/:id/status",
   protect,
-  requireRole("Admin", "Staff", "Builder"),
+  requireRole("Admin", "Staff"),
   complaintController.updateComplaintStatus,
 );
 

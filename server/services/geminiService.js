@@ -1,59 +1,9 @@
 const { GoogleGenerativeAI } = require("@google/generative-ai");
 
-// Valid professions
-const professions = ["Electrician", "Plumber", "Cleaner", "Mechanic", "Other"];
-
-// Problem options matching client/schema mapping
-const problemOptions = {
-  Electrician: [
-    "Electric Shortage",
-    "Lighting",
-    "Power Outage",
-    "Faulty Wiring",
-    "Street Light Failure",
-  ],
-  Plumber: [
-    "Water Leakage",
-    "Clogged Drain",
-    "Broken Pipe",
-    "Water Supply Issue",
-    "Sewage Issue",
-  ],
-  Cleaner: [
-    "Garbage",
-    "Street Cleaning",
-    "Public Restroom Issue",
-    "Waste Management",
-    "Recycling Issue",
-    "Garbage Collection",
-    "Uncollected Debris",
-  ],
-  Mechanic: [
-    "Abandoned Vehicle",
-    "Traffic Signal Issue",
-    "Illegal Parking",
-    "Road Damage",
-    "Potholes",
-    "Road Blockage",
-  ],
-  Other: [
-    "Tree Damage",
-    "Park Maintenance",
-    "Graffiti",
-    "Vandalism",
-    "Noise Complaint",
-    "Air Quality",
-    "Animal Control",
-    "Pest Control",
-    "Fire Hazard",
-    "Health Hazard",
-    "Safety",
-    "Other",
-  ],
-};
-
-const priorities = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
-
+const {
+  COMPLAINT_TYPES: types,
+  COMPLAINT_PRIORITY: priorities,
+} = require("../models/Complaint");
 // Helper to convert local file information to a GoogleGenerativeAI.Part object
 function fileToGenerativePart(filePath, mimeType) {
   return {
@@ -87,11 +37,8 @@ You are an expert municipal AI assistant for the "Urban-Resolve" complaint regis
 Analyze the provided image of a city/infrastructure issue, and extract/classify the following details:
 1. title: A concise, descriptive title for the complaint (e.g. "Overflowing Waste Bin", "Severe Pothole on Street", "Broken Streetlight").
 2. description: A clear, factual description of what is seen in the image, specifying the nature of damage or issue.
-3. profession: This corresponds to the responsible department. It MUST be EXACTLY one of these values: ${JSON.stringify(professions)}.
-4. type: The specific issue type. Check the categories and select EXACTLY one of the values mapped under the selected profession:
-${JSON.stringify(problemOptions, null, 2)}
-Make sure the selected 'type' is one of the valid options for the chosen 'profession'.
-5. priority: The severity/criticality of the issue. Choose EXACTLY one of the following: ${JSON.stringify(priorities)}.
+3. type: Pick one category from ${JSON.stringify(types)}. If uncertain choose Other.
+4. priority: The severity/criticality of the issue. Choose EXACTLY one of the following: ${JSON.stringify(priorities)}.
 - "LOW": Aesthetic or minor issues (e.g. graffiti, light littering).
 - "MEDIUM": Moderate issues that should be dealt with soon but aren't immediately dangerous.
 - "HIGH": High urgency/disruption (e.g. blocked roads, power outages, large potholes).
@@ -101,7 +48,7 @@ The output must be returned strictly in JSON format matching the schema:
 {
   "title": "string",
   "description": "string",
-  "profession": "string",
+
   "type": "string",
   "priority": "string"
 }
@@ -137,14 +84,7 @@ The output must be returned strictly in JSON format matching the schema:
     const parsed = JSON.parse(responseText);
 
     // Validate properties and format them so they match allowed options correctly
-    let validatedProfession = professions.includes(parsed.profession)
-      ? parsed.profession
-      : "Other";
-    let validTypesForProfession = problemOptions[validatedProfession] || [];
-    let validatedType = validTypesForProfession.includes(parsed.type)
-      ? parsed.type
-      : validTypesForProfession[0] || "Other";
-
+    const validatedType = types.includes(parsed.type) ? parsed.type : "Other";
     let validatedPriority = priorities.includes(parsed.priority?.toUpperCase())
       ? parsed.priority.toUpperCase()
       : "MEDIUM";
@@ -153,7 +93,7 @@ The output must be returned strictly in JSON format matching the schema:
       title: parsed.title || "Reported Issue",
       description:
         parsed.description || "Issue identified from uploaded image.",
-      profession: validatedProfession,
+
       type: validatedType,
       priority: validatedPriority,
     };

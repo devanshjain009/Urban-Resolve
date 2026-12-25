@@ -7,7 +7,7 @@ const File = mongoose.model(
 const types = {
   jpg: "ffd8ff",
   png: "89504e470d0a1a0a",
-  pdf: "255044462d",
+
   webp: "52494646",
 };
 exports.upload = (field) => {
@@ -27,11 +27,7 @@ exports.upload = (field) => {
       const ext = Object.keys(types).find((k) =>
         buf.subarray(0, 8).toString("hex").startsWith(types[k]),
       );
-      if (
-        !ext ||
-        (ext === "pdf" && field !== "certificate") ||
-        (ext === "webp" && buf.toString("ascii", 8, 12) !== "WEBP")
-      )
+      if (!ext || (ext === "webp" && buf.toString("ascii", 8, 12) !== "WEBP"))
         return res
           .status(400)
           .json({ message: "Unsupported attachment format." });
@@ -44,8 +40,7 @@ exports.saveWithFile = async (doc, file, kind) => {
   if (!file) return doc.save();
   const evidence = await File.create({ bytes: file.buffer, ext: file.ext });
   const url = "/uploads/" + kind + "/" + evidence.id;
-  if (kind === "certificates") doc.certificate = url;
-  else doc.attachments = [url];
+  doc.attachments = [url];
   try {
     return await doc.save();
   } catch (err) {
@@ -56,25 +51,21 @@ exports.saveWithFile = async (doc, file, kind) => {
 exports.download = async (req, res, next) => {
   try {
     const { kind, id } = req.params;
-    if (
-      !["complaints", "certificates"].includes(kind) ||
-      !mongoose.isObjectIdOrHexString(id)
-    )
+    if (!["complaints"].includes(kind) || !mongoose.isObjectIdOrHexString(id))
       return res.sendStatus(404);
-    if (req.user.role !== "Admin") {
-      if (
-        kind !== "complaints" ||
-        !(await mongoose
-          .model("Complaint")
-          .exists({
-            attachments: req.path,
-            $or: [{ reporter: req.user.id }, { assignedTo: req.user.id }],
-          }))
-      )
-        return res.sendStatus(403);
-    }
+    const access = require("../services/routing").accessScope(req.user);
+    if (
+      kind !== "complaints" ||
+      !(await mongoose
+        .model("Complaint")
+        .exists({ ...access, attachments: req.path }))
+    )
+      return res.sendStatus(403);
     const file = await File.findById(id);
     if (!file) return res.sendStatus(404);
+    await require("../services/audit").record("evidence.downloaded", req.user, {
+      target: id,
+    });
     res
       .set("Cache-Control", "private, no-store")
       .attachment("document." + file.ext)

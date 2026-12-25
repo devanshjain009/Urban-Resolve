@@ -29,45 +29,39 @@ const { createNotification } = require("./notification.controller");
 const { SimpleTfIdf, getDistanceInMeters } = require("../utils/similarity");
 const geminiService = require("../services/geminiService");
 
-const typeToProfessionMap = {
-  // ⚡ Electrical
-  Electricity: "Electrician",
-  "Electric Shortage": "Electrician",
-  "Power Outage": "Electrician",
-  "Faulty Wiring": "Electrician",
-  "Street Light Failure": "Electrician",
-  Lighting: "Electrician",
-
-  // 💧 Plumbing
-  "Water Leakage": "Plumber",
-  "Broken Pipe": "Plumber",
-  "Clogged Drain": "Plumber",
-
-  // 🗑️ Cleaning
-  Garbage: "Cleaner",
-  "Waste Management": "Cleaner",
-  "Recycling Issue": "Cleaner",
-  "Public Restroom Issue": "Cleaner",
-  "Street Cleaning": "Cleaner",
-  "Garbage Collection": "Cleaner",
-  "Uncollected Debris": "Cleaner",
-
-  // 🛣️ Roads
-  "Road Damage": "Road Worker",
-  Potholes: "Road Worker",
-  "Road Blockage": "Road Worker",
-
-  // 🌳 Parks
-  "Tree Damage": "Gardener",
-  "Park Maintenance": "Gardener",
-  "Fallen Tree": "Gardener",
-
-  // 🚗 Traffic
-  "Abandoned Vehicle": "Traffic Officer",
-  "Traffic Signal Issue": "Traffic Officer",
-  "Illegal Parking": "Traffic Officer",
-};
-
+const {
+  departmentFor,
+  policy,
+  officer,
+  eligible,
+  assignment,
+} = require("../services/routing");
+const { locate, exact } = require("../services/cities");
+const { publicScope } = require("./feed");
+const { accessScope } = require("../services/routing");
+const { record } = require("../services/audit");
+function scopedId(req) {
+  // Resident detail checks return 403 below to preserve the existing API.
+  return {
+    _id: req.params.id,
+    ...(req.user.role === "User" ? {} : accessScope(req.user)),
+  };
+}
+function auditReport(req, report, action) {
+  return record(action, req.user, {
+    city: report.location.city,
+    target: report.id,
+  });
+}
+function notifyChange(req, report) {
+  req.io
+    .to(
+      [req.user._id, report.reporter, report.assignedTo]
+        .filter(Boolean)
+        .map(String),
+    )
+    .emit("complaintUpdated");
+}
 exports.uploadComplaintImage = upload("image");
 // Helper function to check nearby duplicate complaints
 async function getNearbyDuplicates({ title, description, type, location }) {
@@ -83,12 +77,11 @@ async function getNearbyDuplicates({ title, description, type, location }) {
   }
 
   const activeStatuses = ["OPEN", "IN_PROGRESS", "ESCALATED"];
-  const query = { status: { $in: activeStatuses } };
-
-  if (location.city) {
-    query["location.city"] = literal(location.city.trim(), true);
-  }
-
+  const query = {
+    status: { $in: activeStatuses },
+    visibility: "PUBLIC",
+    "location.cityKey": location.cityKey,
+  };
   query["location.coordinates"] = {
     $near: {
       $geometry: { type: "Point", coordinates: [longitude, latitude] },
@@ -135,7 +128,7 @@ async function getNearbyDuplicates({ title, description, type, location }) {
     ) {
       matched.push({
         id: c._id,
-        title: c.type,
+        title: c.title,
 
         type: c.type,
         status: c.status,
@@ -187,6 +180,15 @@ exports.createComplaint = async (req, res) => {
         .status(400)
         .json({ message: "Check report details, category and location." });
 
+    const { visibility = "PRIVATE" } = req.body;
+    if (!["PRIVATE", "PUBLIC"].includes(visibility))
+      return res.status(400).json({ message: "Invalid visibility." });
+    location = await locate(req.user, location);
+    if (!location)
+      return res.status(400).json({
+        message:
+          "Select a pin inside your registered municipality. Check boundary coverage if this persists.",
+      });
     const isConfirmed =
       confirmDuplicate === true || confirmDuplicate === "true";
     if (!isConfirmed) {
@@ -206,20 +208,16 @@ exports.createComplaint = async (req, res) => {
     }
 
     // 🧩 Find matching staff automatically
-    let assignedStaff = null;
-    if (type && location?.city) {
-      const expectedProfession = typeToProfessionMap[type];
-      if (expectedProfession) {
-        assignedStaff = await User.findOne({
-          role: "Staff",
-          approvalStatus: "APPROVED",
-          profession: expectedProfession,
-          city: location.city,
-        });
-      }
-    }
-
+    const department = departmentFor(type);
+    const config = policy(location.city, department);
+    const assignedStaff = await officer(location, department, 0);
     const complaint = new Complaint({
+      visibility,
+      department,
+      slaHours: config.hours,
+      assignmentHistory: assignedStaff
+        ? [assignment(assignedStaff, "Initial routing")]
+        : [],
       title,
       description,
       type,
@@ -233,15 +231,24 @@ exports.createComplaint = async (req, res) => {
           status: assignedStaff ? "IN_PROGRESS" : "OPEN",
           updatedBy: req.user._id,
           notes: assignedStaff
-            ? "Auto-assigned to matching staff"
+            ? "Assigned to " +
+              assignedStaff.fullName +
+              " · " +
+              assignedStaff.profession
             : "Complaint created",
         },
       ],
     });
 
     await saveWithFile(complaint, req.file, "complaints");
-    // Emit a real-time event
-    req.io.emit("newComplaint");
+    await auditReport(req, complaint, "complaint.created");
+    notifyChange(req, complaint);
+    if (assignedStaff)
+      await createNotification(
+        assignedStaff._id,
+        "New assignment · " + title,
+        "/dashboard",
+      );
 
     res.status(201).json({
       message: assignedStaff
@@ -255,26 +262,8 @@ exports.createComplaint = async (req, res) => {
 };
 
 const buildComplaintsQuery = (user, queryParams) => {
-  const query = {};
+  const query = accessScope(user);
   const { status, priority, type, city, search } = queryParams;
-
-  // 1. Role-based base query
-  switch (user.role?.toLowerCase()) {
-    case "admin":
-      if (user.city) {
-        query["location.city"] = literal(user.city, true);
-      }
-      break;
-    case "builder":
-    case "staff":
-      query.assignedTo = new mongoose.Types.ObjectId(user._id.toString());
-      break;
-    case "citizen":
-    case "user":
-      query.reporter = user._id;
-      break;
-  }
-
   // 2. Apply additional filters from query parameters
   if (status) {
     const s = status.trim().toUpperCase();
@@ -286,15 +275,8 @@ const buildComplaintsQuery = (user, queryParams) => {
   }
   if (priority) query.priority = literal(priority);
   if (type) query.type = literal(type);
-  // Admins can filter by any city, overriding their default user.city filter
-  if (user.role?.toLowerCase() === "admin" && city !== undefined) {
-    if (city.trim() === "") {
-      delete query["location.city"];
-    } else {
-      query["location.city"] = literal(city.trim());
-    }
-  }
-
+  if (user.role === "Admin" && !user.city && city?.trim())
+    query["location.city"] = exact(city);
   if (search) {
     query.$or = [{ title: literal(search) }, { description: literal(search) }];
   }
@@ -317,8 +299,19 @@ exports.getComplaints = async (req, res) => {
       .skip(skip)
       .limit(limit);
 
+    if (req.user.role !== "User")
+      await record("reports.listed", req.user, { target: "page " + page });
     res.status(200).json({
-      complaints,
+      complaints: complaints.map((doc) => {
+        const row = doc.toObject();
+        const department = row.department || departmentFor(row.type);
+        const posts = policy(row.location.city, department).posts;
+        if (req.user.role === "User") {
+          row.votes = row.supporters?.length || 0;
+          delete row.supporters;
+        }
+        return { ...row, department, nextPost: posts[row.escalationLevel + 1] };
+      }),
       page,
       totalPages: Math.ceil(totalComplaints / limit),
       totalComplaints,
@@ -365,7 +358,7 @@ exports.getComplaintStats = async (req, res) => {
 
 exports.getComplaintById = async (req, res) => {
   try {
-    const complaint = await Complaint.findById(req.params.id)
+    const complaint = await Complaint.findOne(scopedId(req))
       .populate("reporter", "fullName city")
       .populate("assignedTo", "fullName profession city");
 
@@ -381,7 +374,7 @@ exports.getComplaintById = async (req, res) => {
     }
 
     if (
-      ["Builder", "Staff"].includes(req.user.role) &&
+      req.user.role === "Staff" &&
       !complaint.assignedTo?._id?.equals(req.user._id)
     ) {
       return res
@@ -389,7 +382,10 @@ exports.getComplaintById = async (req, res) => {
         .json({ message: "You can only access your assigned complaints" });
     }
 
-    res.json(complaint);
+    const row = complaint.toObject();
+    if (req.user.role === "User") delete row.supporters;
+    await auditReport(req, complaint, "complaint.viewed");
+    res.json(row);
   } catch (error) {
     res.status(500).json({ message: "Failed to fetch complaint" });
   }
@@ -397,73 +393,51 @@ exports.getComplaintById = async (req, res) => {
 
 exports.assignComplaint = async (req, res) => {
   try {
-    const { staffId, notes } = req.body;
-    const complaint = await Complaint.findById(req.params.id);
+    const { staffId } = req.body;
+    const complaint = await Complaint.findOne(scopedId(req));
 
     if (!complaint)
       return res.status(404).json({ message: "Complaint not found" });
 
     if (!mongoose.isObjectIdOrHexString(staffId)) return res.sendStatus(400);
-    const staff = await User.findById(staffId);
-    if (!staff || (staff.role !== "Staff" && staff.role !== "Builder"))
-      return res
-        .status(400)
-        .json({ message: "Invalid Builder / Contractor selected" });
-
-    if (staff.role === "Builder" && staff.approvalStatus !== "APPROVED") {
+    if (["RESOLVED", "COMPLETED"].includes(complaint.status))
+      return res.sendStatus(409);
+    const department = complaint.department || departmentFor(complaint.type);
+    const staff = await User.findOne({
+      _id: staffId,
+      ...eligible(complaint.location, department, complaint.escalationLevel),
+    });
+    if (!staff)
       return res.status(400).json({
-        message: "Selected Builder has not been approved by Admin yet.",
+        message: "Choose an officer for this department, ward and level.",
       });
-    }
-
-    // Ensure same city
-    if (
-      complaint.location?.city &&
-      staff.city?.toLowerCase() !== complaint.location.city?.toLowerCase()
-    ) {
-      return res.status(400).json({
-        message: `Staff must be in the same city (${complaint.location.city}) as the complaint.`,
-      });
-    }
-
-    // Admin has the authority to assign any complaint to any staff member, so we bypass strict profession matching.
-
-    complaint.resolvedAt = undefined;
+    complaint.department = department;
     complaint.assignedTo = staff._id;
-
-    // Ensure assignmentHistory is an array before pushing
-    if (!Array.isArray(complaint.assignmentHistory)) {
-      complaint.assignmentHistory = [];
-    }
-    complaint.assignmentHistory.push({
-      assignedTo: staff._id,
-      assignedBy: req.user._id,
-      notes,
-    });
-    complaint.status = "IN_PROGRESS";
-
-    // Ensure statusHistory is an array before pushing
-    if (!Array.isArray(complaint.statusHistory)) {
-      complaint.statusHistory = [];
-    }
+    complaint.assignmentHistory.push(
+      assignment(staff, "Manual assignment", req.user._id),
+    );
+    complaint.status = complaint.escalationBlocked
+      ? "ESCALATED"
+      : "IN_PROGRESS";
     complaint.statusHistory.push({
-      status: "IN_PROGRESS",
+      status: complaint.status,
       updatedBy: req.user._id,
-      notes: "Assigned manually by admin",
+      notes: "Assigned to " + staff.fullName + " · " + staff.profession,
     });
-
     await complaint.save();
 
-    req.io.emit("complaintUpdated");
+    notifyChange(req, complaint);
+    await auditReport(req, complaint, "complaint.assigned");
     // Create a notification for the assigned staff member
     createNotification(
       staff._id,
       `You have been assigned a new complaint: "${complaint.title}"`,
-      `/complaints/${complaint._id}`,
+      "/dashboard",
     );
 
     res.json({ message: "Complaint assigned successfully", complaint });
   } catch (error) {
+    if (error.name === "VersionError") return res.sendStatus(409);
     res.status(500).json({ message: "Failed to assign complaint" });
   }
 };
@@ -471,7 +445,7 @@ exports.assignComplaint = async (req, res) => {
 exports.updateComplaintStatus = async (req, res) => {
   try {
     const { status, notes } = req.body;
-    const complaint = await Complaint.findById(req.params.id);
+    const complaint = await Complaint.findOne(scopedId(req));
 
     if (!complaint)
       return res.status(404).json({ message: "Complaint not found" });
@@ -495,7 +469,10 @@ exports.updateComplaintStatus = async (req, res) => {
       });
     }
 
-    if (!Complaint.schema.path("status").enumValues.includes(status))
+    if (
+      status === "ESCALATED" ||
+      !Complaint.schema.path("status").enumValues.includes(status)
+    )
       return res.sendStatus(400);
     if (
       req.user.role !== "Admin" &&
@@ -504,6 +481,11 @@ exports.updateComplaintStatus = async (req, res) => {
       return res.sendStatus(403);
     if (!["RESOLVED", "COMPLETED"].includes(status))
       complaint.resolvedAt = undefined;
+    if (
+      complaint.escalationBlocked &&
+      ["RESOLVED", "COMPLETED"].includes(status)
+    )
+      complaint.escalationBlocked = false;
     complaint.status = status;
     complaint.statusHistory.push({
       status,
@@ -517,17 +499,19 @@ exports.updateComplaintStatus = async (req, res) => {
     await complaint.save();
 
     // Emit a real-time event
-    req.io.emit("complaintUpdated");
+    notifyChange(req, complaint);
 
+    await auditReport(req, complaint, "status." + status.toLowerCase());
     // Create a notification for the user who filed the complaint
     createNotification(
       complaint.reporter,
       `The status of your complaint "${complaint.title}" has been updated to ${status}`,
-      `/complaints/${complaint._id}`,
+      "/dashboard",
     );
 
     res.json({ message: "Complaint status updated successfully", complaint });
   } catch (error) {
+    if (error.name === "VersionError") return res.sendStatus(409);
     res.status(500).json({ message: "Failed to update complaint" });
   }
 };
@@ -535,16 +519,17 @@ exports.updateComplaintStatus = async (req, res) => {
 exports.updateComplaint = async (req, res) => {
   try {
     const updates = {};
-    for (const field of ["priority", "type", "title", "description"])
+    for (const field of ["priority", "title", "description"])
       if (typeof req.body[field] === "string") updates[field] = req.body[field];
     if (!Object.keys(updates).length) return res.sendStatus(400);
-    const complaint = await Complaint.findByIdAndUpdate(
-      req.params.id,
+    const complaint = await Complaint.findOneAndUpdate(
+      scopedId(req),
       { $set: updates },
       { returnDocument: "after", runValidators: true },
     );
     if (!complaint) return res.sendStatus(404);
-    req.io.emit("complaintUpdated");
+    notifyChange(req, complaint);
+    await auditReport(req, complaint, "complaint.edited");
     res.json({ complaint });
   } catch (error) {
     res.status(500).json({ message: "Failed to update complaint" });
@@ -553,7 +538,7 @@ exports.updateComplaint = async (req, res) => {
 
 exports.deleteComplaint = async (req, res) => {
   try {
-    const deleted = await Complaint.findByIdAndDelete(req.params.id);
+    const deleted = await Complaint.findOneAndDelete(scopedId(req));
     if (!deleted)
       return res.status(404).json({ message: "Complaint not found" });
 
@@ -562,7 +547,8 @@ exports.deleteComplaint = async (req, res) => {
       .map((a) => a.split("/").pop());
     if (ids.length)
       await mongoose.model("Evidence").deleteMany({ _id: { $in: ids } });
-    req.io.emit("complaintUpdated");
+    await auditReport(req, deleted, "complaint.deleted");
+    notifyChange(req, deleted);
     res.json({ message: "Complaint deleted successfully" });
   } catch (error) {
     res.status(500).json({ message: "Failed to delete complaint" });
@@ -572,7 +558,10 @@ exports.deleteComplaint = async (req, res) => {
 exports.getHeatmapData = async (req, res) => {
   try {
     const complaints = await Complaint.find(
-      { "location.coordinates.coordinates": { $exists: true, $ne: [] } },
+      {
+        visibility: "PUBLIC",
+        "location.coordinates.coordinates": { $exists: true, $ne: [] },
+      },
       {
         location: 1,
         city: 1,
@@ -643,6 +632,10 @@ exports.exportComplaintsToCSV = async (req, res) => {
         if (/^\s*[=+@-]/.test(row[key])) row[key] = "'" + row[key];
     const csv = stringify(data, { header: true, escape_formulas: true });
 
+    await record("reports.exported", req.user, {
+      subject: req.user.id,
+      threshold: 3,
+    });
     res.header("Content-Type", "text/csv");
     res.attachment(`complaints_export_${Date.now()}.csv`);
     return res.send(csv);
@@ -651,13 +644,46 @@ exports.exportComplaintsToCSV = async (req, res) => {
   }
 };
 
+exports.previewLocation = async (req, res, next) => {
+  try {
+    const { coordinates } = req.body || {};
+    const location = { coordinates: { coordinates }, city: req.user.city };
+    if (
+      !validReport({
+        title: "pin",
+        description: "pin",
+        type: "Other",
+        location,
+      })
+    )
+      return res.sendStatus(400);
+    const area = await locate(req.user, location);
+    if (!area)
+      return res.status(422).json({
+        message:
+          "The pin does not match a single supported area in your municipality. Check its position.",
+      });
+    const { city, district, ward, ulb } = area;
+    res.json({ city, district, ward, ulb });
+  } catch (err) {
+    next(err);
+  }
+};
 exports.checkDuplicates = async (req, res, next) => {
   try {
     if (!validReport(req.body))
       return res
         .status(400)
         .json({ message: "Enter a city, location and report details." });
-    res.json({ duplicates: await getNearbyDuplicates(req.body) });
+    const location = await locate(req.user, req.body.location);
+    if (!location)
+      return res.status(400).json({
+        message:
+          "Pin outside your registered municipality or missing boundary coverage.",
+      });
+    res.json({
+      duplicates: await getNearbyDuplicates({ ...req.body, location }),
+    });
   } catch (err) {
     next(err);
   }
@@ -668,7 +694,11 @@ exports.supportComplaint = async (req, res) => {
     const userId = req.user._id;
 
     const complaint = await Complaint.findOneAndUpdate(
-      { _id: complaintId, supporters: { $ne: userId } },
+      {
+        ...publicScope(req.user),
+        _id: complaintId,
+        supporters: { $ne: userId },
+      },
       { $addToSet: { supporters: userId } },
       { returnDocument: "after" },
     );
@@ -684,10 +714,16 @@ exports.supportComplaint = async (req, res) => {
       createNotification(
         complaint.reporter,
         `Someone supported your complaint: "${complaint.title}". It now has ${complaint.supporters.length} supporters!`,
-        `/complaints/${complaint._id}`,
+        "/dashboard",
       );
     }
 
+    await record("vote.added", req.user, {
+      target: complaintId,
+      subject: req.user.id,
+      threshold: 10,
+      windowMs: 60000,
+    });
     res.status(200).json({
       message: "Complaint supported successfully.",
       supporters: complaint.supporters.length,
@@ -723,7 +759,8 @@ exports.verify = async (req, res, next) => {
     if (!["CONFIRM", "REJECT"].includes(action)) return res.sendStatus(400);
     const status = action === "CONFIRM" ? "RESOLVED" : "IN_PROGRESS";
     const update = {
-      $set: { status },
+      $inc: { __v: 1 },
+      $set: { status, escalationBlocked: false },
       $push: {
         statusHistory: {
           status,
@@ -739,7 +776,14 @@ exports.verify = async (req, res, next) => {
       { returnDocument: "after" },
     );
     if (!result) return res.sendStatus(409);
-    req.io.emit("complaintUpdated");
+    await auditReport(req, result, "repair." + action.toLowerCase());
+    notifyChange(req, result);
+    if (action === "REJECT" && result.assignedTo)
+      await createNotification(
+        result.assignedTo,
+        "Repair disputed · " + result.title,
+        "/dashboard",
+      );
     res.json({ status });
   } catch (err) {
     next(err);

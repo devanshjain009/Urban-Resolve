@@ -21,19 +21,28 @@ if (process.env.RENDER) app.set("trust proxy", 1);
 app.set("query parser", "simple");
 app.use(
   helmet({
+    crossOriginOpenerPolicy: { policy: "same-origin-allow-popups" },
+    referrerPolicy: { policy: "strict-origin-when-cross-origin" },
     contentSecurityPolicy: {
       directives: {
+        "script-src": ["'self'", "https://accounts.google.com/gsi/client"],
+        "frame-src": ["'self'", "https://accounts.google.com/gsi/"],
+        "style-src": [
+          "'self'",
+          "'unsafe-inline'",
+          "https://accounts.google.com/gsi/style",
+        ],
         "img-src": [
           "'self'",
           "data:",
           "blob:",
           "https://*.tile.openstreetmap.org",
           "https://tile.openstreetmap.org",
-          "https://*.basemaps.cartocdn.com",
           "https://unpkg.com",
         ],
         "connect-src": [
           "'self'",
+          "https://accounts.google.com/gsi/",
           origin.replace(/^http/, "ws"),
           "https://nominatim.openstreetmap.org",
           "https://router.project-osrm.org",
@@ -78,17 +87,21 @@ app.use(
   }),
 );
 app.get("/api/health", (_, res) =>
-  res
-    .status(mongoose.connection.readyState === 1 ? 200 : 503)
-    .json({
-      ready: mongoose.connection.readyState === 1,
-      analysis: Boolean(process.env.GEMINI_API_KEY),
-    }),
+  res.status(mongoose.connection.readyState === 1 ? 200 : 503).json({
+    ready: mongoose.connection.readyState === 1,
+    analysis: Boolean(process.env.GEMINI_API_KEY),
+  }),
 );
 app.use("/api/auth", require("./routes/auth"));
 app.use("/api/users", require("./routes/auth"));
 app.use("/api/public", require("./routes/publicRoutes"));
 app.use("/api/complaints", require("./routes/complaints"));
+app.get(
+  "/api/audit",
+  protect,
+  requireRole("Admin"),
+  require("./services/audit").list,
+);
 app.use("/api/staff", protect, requireRole("Admin"), require("./routes/staff"));
 app.use("/api/notifications", require("./routes/notifications"));
 app.get("/uploads/:kind/:id", protect, require("./middleware/files").download);
@@ -100,23 +113,33 @@ app.use((err, req, res, next) => {
   if (res.headersSent) return next(err);
   const bad =
     err.name === "MulterError" || err.status === 400 || err.status === 413;
-  res
-    .status(bad ? 400 : 500)
-    .json({
-      message: bad ? "Invalid input or file too large." : "Request failed.",
-    });
+  res.status(bad ? 400 : 500).json({
+    message: bad ? "Invalid input or file too large." : "Request failed.",
+  });
 });
 if (require.main === module) {
   if (!process.env.JWT_SECRET || !process.env.MONGODB_URI)
     throw Error("Configure JWT_SECRET and MONGODB_URI");
+  require("./services/mfa").key();
+  const mail = require("./services/mail");
+  if (!mail.available())
+    console.warn(
+      "Email verification unavailable. Set SMTP_HOST and MAIL_FROM or see the local development mailbox in README.md.",
+    );
+  if (mail.localMailbox())
+    console.info("Development emails are saved under server/.dev-mail/");
   mongoose
     .connect(process.env.MONGODB_URI)
+    .then(() => require("./services/cities").loadCities())
     .then(() => {
-      server.listen(process.env.PORT || 5000);
+      server.listen(
+        process.env.PORT || 5000,
+        (mail.localMailbox() || require("./services/demo").local()) ? "127.0.0.1" : undefined,
+      );
       scheduleSlaMonitoring();
     })
     .catch(() => {
-      console.error("Database startup failed");
+      console.error("Database or boundary setup failed");
       process.exit(1);
     });
 }
