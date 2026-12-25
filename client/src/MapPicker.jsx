@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import L from "leaflet";
+import { tileOptions, tileUrl } from "./mapTiles";
 export default function MapPicker({ onSelect, userLocation }) {
   const container = useRef(null),
     callback = useRef(onSelect);
@@ -11,9 +12,7 @@ export default function MapPicker({ onSelect, userLocation }) {
   useEffect(() => {
     const map = L.map(container.current).setView([20.5937, 78.9629], 5);
     let loaded = false;
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      attribution: "© OpenStreetMap contributors",
-    })
+    L.tileLayer(tileUrl, tileOptions)
       .on("tileload", () => {
         loaded = true;
         setOffline(false);

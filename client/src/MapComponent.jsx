@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet.heat";
+import { tileOptions, tileUrl } from "./mapTiles";
 export default function CityMap() {
+  const [tileError, setTileError] = useState(false);
   const ref = useRef(null),
     [message, setMessage] = useState("Loading report locations…");
   useEffect(() => {
@@ -10,15 +12,10 @@ export default function CityMap() {
       4,
     );
     const abort = new AbortController();
-    const tiles = L.tileLayer(
-      "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
-      { attribution: "© OpenStreetMap contributors · © CARTO" },
-    ).addTo(map);
-    tiles.on("tileerror", () =>
-      setMessage(
-        "Map tiles unavailable. Switch to the list for recent reports.",
-      ),
-    );
+    L.tileLayer(tileUrl, tileOptions)
+      .on("tileerror", () => setTileError(true))
+      .on("tileload", () => setTileError(false))
+      .addTo(map);
     fetch("/api/complaints/heatmap", { signal: abort.signal })
       .then((r) => {
         if (!r.ok) throw Error();
@@ -31,9 +28,10 @@ export default function CityMap() {
           const label = document.createElement("span");
           label.textContent = city + " · " + status.replaceAll("_", " ");
           L.circleMarker([lat, lng], {
-            color: "#55e6dd",
-            radius: 7,
-            fillOpacity: 0.6,
+            color: "#fff",
+            fillColor: "#0758bd",
+            radius: 8,
+            fillOpacity: 1,
           })
             .bindPopup(label)
             .addTo(layer);
@@ -66,7 +64,11 @@ export default function CityMap() {
   return (
     <>
       <div ref={ref} className="cityMap" />
-      <p role="status">{message}</p>
+      <p role="status">
+        {tileError
+          ? "Map tiles unavailable. Switch to the list for recent reports."
+          : message}
+      </p>
     </>
   );
 }

@@ -2,6 +2,7 @@ import React from "react";
 import { MapContainer, TileLayer, Marker, Popup } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
 import L from "leaflet";
+import { tileOptions, tileUrl } from "../../mapTiles";
 import iconRetinaUrl from "leaflet/dist/images/marker-icon-2x.png";
 import iconUrl from "leaflet/dist/images/marker-icon.png";
 import shadowUrl from "leaflet/dist/images/marker-shadow.png";
@@ -46,12 +47,9 @@ const StaffRouteMap = ({ complaints = [] }) => {
     <MapContainer
       center={center}
       zoom={12}
-      style={{ height: "100%", width: "100%", borderRadius: "0.75rem" }}
+      style={{ height: 380, width: "100%", borderRadius: "0.75rem" }}
     >
-      <TileLayer
-        url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
-        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
-      />
+      <TileLayer url={tileUrl} {...tileOptions} />
       {validComplaints.map((complaint) => (
         <Marker
           key={complaint._id}
