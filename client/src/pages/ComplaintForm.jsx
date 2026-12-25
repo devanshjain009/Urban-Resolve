@@ -3,66 +3,48 @@ import { useNavigate } from "react-router-dom";
 import { apiService } from "../api/apiService";
 import MapPicker from "../MapPicker";
 
-const professionOptions = [
-  "Electrician",
-  "Plumber",
-  "Cleaner",
-  "Mechanic",
+import { useUser } from "../context/shared";
+const problemOptions = [
+  "Abandoned Vehicle",
+  "Air Quality",
+  "Animal Control",
+  "Broken Pipe",
+  "Clogged Drain",
+  "Electric Shortage",
+  "Electricity",
+  "Faulty Wiring",
+  "Fire Hazard",
+  "Garbage",
+  "Graffiti",
+  "Health Hazard",
+  "Illegal Parking",
+  "Lighting",
+  "Noise Complaint",
   "Other",
+  "Park Maintenance",
+  "Pest Control",
+  "Potholes",
+  "Power Outage",
+  "Public Restroom Issue",
+  "Recycling Issue",
+  "Road Blockage",
+  "Road Damage",
+  "Safety",
+  "Sewage Issue",
+  "Street Cleaning",
+  "Street Light Failure",
+  "Traffic Signal Issue",
+  "Tree Damage",
+  "Vandalism",
+  "Waste Management",
+  "Water Leakage",
+  "Water Supply Issue",
 ];
-
-// ✅ Problem types mapped to professions (matching your schema exactly)
-const problemOptions = {
-  Electrician: [
-    "Electric Shortage",
-    "Lighting",
-    "Street Light Failure",
-    "Electricity",
-    "Power Outage",
-    "Faulty Wiring",
-  ],
-  Plumber: [
-    "Water Leakage",
-    "Clogged Drain",
-    "Broken Pipe",
-    "Water Supply Issue",
-    "Sewage Issue",
-  ],
-  Cleaner: [
-    "Garbage",
-    "Street Cleaning",
-    "Public Restroom Issue",
-    "Waste Management",
-    "Recycling Issue",
-  ],
-  Mechanic: [
-    "Abandoned Vehicle",
-    "Traffic Signal Issue",
-    "Illegal Parking",
-    "Road Damage",
-    "Potholes",
-    "Road Blockage",
-  ],
-  Other: [
-    "Tree Damage",
-    "Park Maintenance",
-    "Graffiti",
-    "Vandalism",
-    "Noise Complaint",
-    "Air Quality",
-    "Animal Control",
-    "Pest Control",
-    "Fire Hazard",
-    "Health Hazard",
-    "Safety",
-    "Other",
-  ],
-};
-
 const priorityOptions = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
 
 const ComplaintForm = () => {
   const navigate = useNavigate();
+  const { user } = useUser();
   const [available, setAvailable] = useState(false),
     [suggestions, setSuggestions] = useState(false);
   React.useEffect(() => {
@@ -75,17 +57,49 @@ const ComplaintForm = () => {
   const [formData, setFormData] = useState({
     title: "",
     description: "",
-    profession: "",
+    visibility: "PRIVATE",
     type: "",
     priority: "MEDIUM",
     location: {
       address: "",
-      city: "",
+      city: user.city,
       coordinates: { type: "Point", coordinates: [] },
     },
     attachments: [],
   });
 
+  const [area, setArea] = useState("");
+  const point = formData.location.coordinates.coordinates;
+  React.useEffect(() => {
+    if (!point.length) return;
+    let current = true;
+    apiService
+      .locate(point)
+      .then(({ city, ward, district, ulb }) => {
+        if (current)
+          setArea(
+            ulb
+              ? [
+                  city,
+                  ward && "Ward " + ward,
+                  district && district + " district",
+                  "ULB " + ulb,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")
+              : city + " · Self-declared city. Boundary checks are off.",
+          );
+      })
+      .catch((err) => {
+        if (current)
+          setArea(
+            err.response?.data?.message || "Could not check pin. Try again.",
+          );
+      });
+    return () => {
+      current = false;
+    };
+  }, [point]);
   const [manual, setManual] = useState({ lat: "", lng: "" });
   const [image, setImage] = useState(null);
   const [preview, setPreview] = useState(null);
@@ -96,6 +110,7 @@ const ComplaintForm = () => {
     [preview],
   );
   const [loading, setLoading] = useState(false);
+  const [supportingId, setSupportingId] = useState(null);
   const [error, setError] = useState("");
   const [userLocation, setUserLocation] = useState(null);
   const [duplicates, setDuplicates] = useState(null);
@@ -107,20 +122,10 @@ const ComplaintForm = () => {
     const { name, value } = e.target;
 
     // handle nested location
-    if (name === "address" || name === "city") {
+    if (name === "address") {
       setFormData((prev) => ({
         ...prev,
         location: { ...prev.location, [name]: value },
-      }));
-      return;
-    }
-
-    // reset type when profession changes
-    if (name === "profession") {
-      setFormData((prev) => ({
-        ...prev,
-        profession: value,
-        type: "",
       }));
       return;
     }
@@ -186,12 +191,12 @@ const ComplaintForm = () => {
     try {
       const res = await apiService.analyzeImage(file);
       if (res && res.analysis) {
-        const { title, description, profession, type, priority } = res.analysis;
+        const { title, description, type, priority } = res.analysis;
         setFormData((prev) => ({
           ...prev,
           title: title || prev.title,
           description: description || prev.description,
-          profession: profession || prev.profession,
+
           type: type || prev.type,
           priority: priority || prev.priority,
           attachments: res.filePath ? [res.filePath] : [],
@@ -212,10 +217,10 @@ const ComplaintForm = () => {
 
   const handleSupport = async (complaintId) => {
     try {
-      setLoading(true);
+      setSupportingId(complaintId);
       setError("");
       await apiService.supportComplaint(complaintId);
-      navigate("/dashboard/citizen");
+      navigate("/dashboard/citizen?feed=city");
     } catch (err) {
       console.error(err);
       setError(
@@ -224,7 +229,7 @@ const ComplaintForm = () => {
           "Failed to support complaint.",
       );
     } finally {
-      setLoading(false);
+      setSupportingId(null);
     }
   };
 
@@ -257,15 +262,10 @@ const ComplaintForm = () => {
     e.preventDefault();
     setError("");
 
-    const { title, description, profession, type, location } = formData;
+    const { title, description, type, location } = formData;
 
     if (!title.trim() || !description.trim()) {
       setError("Please provide a title and description.");
-      return;
-    }
-
-    if (!profession) {
-      setError("Please select a service.");
       return;
     }
 
@@ -372,10 +372,13 @@ const ComplaintForm = () => {
               <button
                 type="button"
                 onClick={() => handleSupport(dup.id)}
-                disabled={loading}
+                disabled={loading || supportingId !== null}
+                aria-busy={supportingId === dup.id}
                 className="btn-primary-gradient px-4 py-2 rounded-xl text-slate-950 font-bold hover:cursor-pointer disabled:bg-slate-700 disabled:cursor-not-allowed text-sm whitespace-nowrap align-self-end md:align-self-auto"
               >
-                {loading ? "Processing..." : "Support this Complaint"}
+                {supportingId === dup.id
+                  ? "Upvoting…"
+                  : "Support this Complaint"}
               </button>
             </div>
           ))}
@@ -390,6 +393,7 @@ const ComplaintForm = () => {
         <div className="flex flex-col sm:flex-row gap-4 justify-between pt-4 border-t border-slate-800">
           <button
             type="button"
+            disabled={loading || supportingId !== null}
             onClick={() => setDuplicates(null)}
             className="px-5 py-2.5 rounded-lg border border-slate-700 text-slate-300 hover:bg-slate-800 transition text-sm font-semibold hover:cursor-pointer"
           >
@@ -398,7 +402,7 @@ const ComplaintForm = () => {
           <button
             type="button"
             onClick={handleCreateComplaintDirectly}
-            disabled={loading}
+            disabled={loading || supportingId !== null}
             className="px-5 py-2.5 rounded-lg bg-teal-500 text-slate-950 hover:bg-teal-400 hover:cursor-pointer transition text-sm font-semibold disabled:bg-slate-700 disabled:cursor-not-allowed"
           >
             {loading
@@ -417,7 +421,7 @@ const ComplaintForm = () => {
           Report a New Issue
         </h1>
         <p className="text-sm text-slate-400">
-          Choose the service needed, then mark the location on the map.
+          Describe the issue and place the pin in your registered municipality.
         </p>
       </header>
 
@@ -457,7 +461,30 @@ const ComplaintForm = () => {
         onSubmit={handleSubmit}
         className="space-y-6 rounded-xl border border-slate-800 bg-slate-900/50 p-6"
       >
-        {/* Title */}
+        <fieldset>
+          <legend className="mb-2 font-semibold">
+            Who can see this complaint?
+          </legend>
+          <div className="grid grid-cols-2 gap-3">
+            {["PRIVATE", "PUBLIC"].map((value) => (
+              <label key={value} className="audience">
+                <input
+                  type="radio"
+                  name="visibility"
+                  value={value}
+                  checked={formData.visibility === value}
+                  onChange={handleChange}
+                />
+                {value === "PRIVATE" ? "Private" : "Public in " + user.city}
+              </label>
+            ))}
+          </div>
+          <p className="muted text-sm mt-2">
+            {formData.visibility === "PRIVATE"
+              ? "Only you and authorized municipal staff can view this report."
+              : "Residents can read the title and description, upvote and comment. The public map shows an approximate location. Your name, address field and photo stay private. Leave personal details out of the text."}
+          </p>
+        </fieldset>
         <div>
           <div className="flex justify-between items-center mb-2">
             <label className="block text-xs uppercase text-slate-500">
@@ -473,6 +500,7 @@ const ComplaintForm = () => {
             aria-label="Title"
             type="text"
             name="title"
+            maxLength={150}
             value={formData.title}
             onChange={handleChange}
             className="w-full rounded-lg bg-slate-800 px-3 py-2 text-slate-100 outline-none border border-slate-700 focus:border-teal-500"
@@ -481,66 +509,22 @@ const ComplaintForm = () => {
           />
         </div>
 
-        {/* Profession */}
-        <div>
-          <div className="flex justify-between items-center mb-2">
-            <label className="block text-xs uppercase text-slate-500">
-              Service needed
-            </label>
-            {aiGenerated && formData.profession && (
-              <span className="text-[10px] text-teal-300 bg-teal-500/10 px-2 py-0.5 rounded-full font-semibold flex items-center gap-1">
-                ✨ Suggested
-              </span>
-            )}
-          </div>
+        <label className="block">
+          Problem type
           <select
-            aria-label="Profession"
-            name="profession"
-            value={formData.profession}
+            className="w-full mt-2"
+            name="type"
+            aria-label="Problem type"
+            value={formData.type}
             onChange={handleChange}
-            className="w-full rounded-lg bg-slate-800 px-3 py-2 text-slate-100 border border-slate-700 focus:border-teal-500"
             required
           >
-            <option value="">Select service</option>
-            {professionOptions.map((opt) => (
-              <option key={opt} value={opt}>
-                {opt}
-              </option>
+            <option value="">Choose the issue</option>
+            {problemOptions.map((opt) => (
+              <option key={opt}>{opt}</option>
             ))}
           </select>
-        </div>
-
-        {/* Problem Type */}
-        {formData.profession && (
-          <div>
-            <div className="flex justify-between items-center mb-2">
-              <label className="block text-xs uppercase text-slate-500">
-                Problem Type
-              </label>
-              {aiGenerated && formData.type && (
-                <span className="text-[10px] text-teal-300 bg-teal-500/10 px-2 py-0.5 rounded-full font-semibold flex items-center gap-1">
-                  ✨ Suggested
-                </span>
-              )}
-            </div>
-            <select
-              aria-label="Type"
-              name="type"
-              value={formData.type}
-              onChange={handleChange}
-              className="w-full rounded-lg bg-slate-800 px-3 py-2 text-slate-100 border border-slate-700 focus:border-teal-500"
-              required
-            >
-              <option value="">Select Problem</option>
-              {problemOptions[formData.profession]?.map((opt) => (
-                <option key={opt} value={opt}>
-                  {opt}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-
+        </label>
         {/* Description */}
         <div>
           <div className="flex justify-between items-center mb-2">
@@ -556,6 +540,7 @@ const ComplaintForm = () => {
           <textarea
             aria-label="Description"
             name="description"
+            maxLength={4000}
             rows="4"
             value={formData.description}
             onChange={handleChange}
@@ -614,6 +599,7 @@ const ComplaintForm = () => {
               aria-label="City"
               type="text"
               name="city"
+              readOnly
               value={formData.location.city}
               onChange={handleChange}
               className="w-full rounded-lg bg-slate-800 px-3 py-2 text-slate-100 border border-slate-700 focus:border-teal-500"
@@ -668,6 +654,11 @@ const ComplaintForm = () => {
           </div>
           <div className="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60">
             <MapPicker onSelect={handleMapSelect} userLocation={userLocation} />
+            {area && (
+              <p className="px-3 pb-3 text-sm text-teal-200" role="status">
+                {area}
+              </p>
+            )}
           </div>
         </div>
 

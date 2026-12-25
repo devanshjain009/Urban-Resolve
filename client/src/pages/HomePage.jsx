@@ -65,8 +65,7 @@ export default function Home({ details = false }) {
           <small>PUBLIC DASHBOARD</small>
           <h1>City transparency</h1>
           <p>
-            All reports, with personal details and street addresses kept
-            private.
+            Public reports across all municipalities. Locations are approximate.
           </p>
         </div>
       ) : (
@@ -98,7 +97,7 @@ export default function Home({ details = false }) {
         </section>
       )}
       <div className="sectionTitle">
-        <h2>{details ? "Report summary" : "City overview"}</h2>
+        <h2>{details ? "Report summary" : "Public overview"}</h2>
         <button
           className="refresh"
           disabled={busy}
@@ -120,7 +119,7 @@ export default function Home({ details = false }) {
       )}
       <section className="stats">
         {[
-          [Layers3, "Total reports", data?.totals],
+          [Layers3, "Public reports", data?.totals],
           [Activity, "In progress", data ? counts.IN_PROGRESS || 0 : null],
           [CheckCheck, "Resolved", data ? closed : null],
           [

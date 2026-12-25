@@ -59,7 +59,7 @@ const ComplaintTable = ({
             <th className="px-4 py-3 text-left font-medium">Priority</th>
             <th className="px-4 py-3 text-left font-medium">Created</th>
             <th className="px-4 py-3 text-left font-medium">
-              Assigned Builder
+              Responsible officer
             </th>
             {showActions && (
               <th className="px-4 py-3 text-left font-medium">Actions</th>
@@ -81,10 +81,27 @@ const ComplaintTable = ({
                     </span>
                   )}
                 </div>
-                <div className="text-xs text-slate-500">
+                <p className="muted text-xs mt-2">
+                  {complaint.department} · {complaint.type}
+                </p>
+                <p className="text-xs my-2">
+                  Due {new Date(complaint.dueAt).toLocaleString("en-IN")}
+                </p>
+                <div className="text-xs text-slate-300">
                   <details>
                     <summary>Details</summary>
-                    {complaint.description}
+                    <p>{complaint.description}</p>
+                    <p>
+                      {complaint.visibility} · {complaint.location?.city}{" "}
+                      {complaint.location?.ward &&
+                        " · Ward " + complaint.location.ward}
+                    </p>
+                    {complaint.statusHistory?.map((h, i) => (
+                      <p key={i}>
+                        {new Date(h.updatedAt).toLocaleString("en-IN")} ·{" "}
+                        {h.notes || h.status}
+                      </p>
+                    ))}
                     <p>{complaint.location?.address}</p>
                     {complaint.attachments
                       ?.filter((a) =>
@@ -119,9 +136,14 @@ const ComplaintTable = ({
                 {new Date(complaint.createdAt).toLocaleString()}
               </td>
               <td className="px-4 py-3 text-slate-300 font-semibold">
-                {complaint.assignedTo?.companyName ||
-                  complaint.assignedTo?.fullName ||
-                  "Unassigned"}
+                {complaint.assignedTo?.fullName || "Unassigned"}
+                <p className="muted text-xs">
+                  {complaint.assignedTo?.profession} · Level{" "}
+                  {(complaint.escalationLevel || 0) + 1}
+                </p>
+                {complaint.escalationBlocked && (
+                  <p className="text-rose-300">Senior post vacant</p>
+                )}
               </td>
               {showActions && (
                 <td className="px-4 py-3">
@@ -136,18 +158,32 @@ const ComplaintTable = ({
                       >
                         <option value="OPEN">OPEN</option>
                         <option value="IN_PROGRESS">IN_PROGRESS</option>
-                        <option value="ESCALATED">ESCALATED</option>
+                        <option value="ESCALATED" disabled>
+                          ESCALATED
+                        </option>
                         <option value="RESOLVED">RESOLVED</option>
                         <option value="COMPLETED">COMPLETED</option>
                       </select>
                     )}
                     {onAssign &&
+                      !["COMPLETED", "RESOLVED"].includes(complaint.status) &&
                       (() => {
                         const complaintCity = complaint.location?.city
                           ?.trim()
                           .toLowerCase();
                         const matchingStaff = staffOptions.filter((s) => {
-                          if (!complaintCity || !s.city) return true;
+                          if (
+                            !complaintCity ||
+                            !s.city ||
+                            s.level !== (complaint.escalationLevel || 0) ||
+                            (s.ward && s.ward !== complaint.location.ward) ||
+                            (complaint.department &&
+                              s.department !==
+                                (s.level === 3
+                                  ? "Executive"
+                                  : complaint.department))
+                          )
+                            return false;
                           return s.city.trim().toLowerCase() === complaintCity;
                         });
 
@@ -159,10 +195,14 @@ const ComplaintTable = ({
                               onAssign(complaint._id, e.target.value)
                             }
                           >
-                            <option value="">Assign Builder</option>
+                            <option value="" disabled>
+                              {matchingStaff.length
+                                ? "Assign officer"
+                                : "No matching post"}
+                            </option>
                             {matchingStaff.map((staff) => (
                               <option key={staff._id} value={staff._id}>
-                                {staff.companyName || staff.fullName} (
+                                {staff.fullName} · {staff.profession} (
                                 {staff.city || "No City"})
                               </option>
                             ))}

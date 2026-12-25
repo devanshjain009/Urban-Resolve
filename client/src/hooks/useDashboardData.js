@@ -23,7 +23,7 @@ const useDashboardData = (defaultFilters) => {
     try {
       const promises = [apiService.getComplaints({ ...filters, page })];
 
-      if (user.role === "Admin" || ["Staff", "Builder"].includes(user.role)) {
+      if (user.role === "Admin" || user.role === "Staff") {
         promises.push(apiService.getComplaintStats(filters));
       }
 
@@ -38,7 +38,7 @@ const useDashboardData = (defaultFilters) => {
       setComplaints(results[0].complaints || []);
       setTotalPages(results[0].totalPages || 1);
 
-      if (user.role === "Admin" || ["Staff", "Builder"].includes(user.role)) {
+      if (user.role === "Admin" || user.role === "Staff") {
         setStats(results[1]);
       }
 
@@ -73,11 +73,11 @@ const useDashboardData = (defaultFilters) => {
       fetchData();
     };
 
-    socket.on("newComplaint", handleUpdate);
+    socket.on("newNotification", handleUpdate);
     socket.on("complaintUpdated", handleUpdate);
 
     return () => {
-      socket.off("newComplaint", handleUpdate);
+      socket.off("newNotification", handleUpdate);
       socket.off("complaintUpdated", handleUpdate);
     };
   }, [socket, fetchData]);
