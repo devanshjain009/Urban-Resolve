@@ -80,6 +80,9 @@ const statusHistorySchema = new mongoose.Schema(
 
 const assignmentSchema = new mongoose.Schema(
   {
+    level: Number,
+    officer: String,
+    designation: String,
     assignedTo: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
@@ -113,7 +116,7 @@ const complaintSchema = new mongoose.Schema(
       type: String,
       enum: typeEnum,
       default: "Other",
-      required: true, // ✅ Ensure complaint always has a type (used for profession match)
+      required: true,
     },
     priority: {
       type: String,
@@ -125,6 +128,26 @@ const complaintSchema = new mongoose.Schema(
       enum: statusEnum,
       default: "OPEN",
     },
+
+    visibility: {
+      type: String,
+      enum: ["PRIVATE", "PUBLIC"],
+      default: "PRIVATE",
+    },
+    department: String,
+    nextEscalationAt: Date,
+    escalationBlocked: Boolean,
+    comments: [
+      {
+        author: {
+          type: mongoose.Schema.Types.ObjectId,
+          ref: "User",
+          select: false,
+        },
+        text: String,
+        createdAt: { type: Date, default: Date.now },
+      },
+    ],
     attachments: [String],
     reporter: {
       type: mongoose.Schema.Types.ObjectId,
@@ -141,6 +164,11 @@ const complaintSchema = new mongoose.Schema(
       default: () => [{ status: "OPEN", updatedAt: new Date() }],
     },
     location: {
+      cityKey: String,
+      ulb: String,
+      ward: String,
+      district: String,
+      edition: String,
       address: String,
       city: {
         type: String,
@@ -192,6 +220,7 @@ const complaintSchema = new mongoose.Schema(
   },
   {
     timestamps: true,
+    optimisticConcurrency: true,
   },
 );
 
@@ -199,6 +228,13 @@ const complaintSchema = new mongoose.Schema(
 complaintSchema.index({ "location.coordinates": "2dsphere" });
 complaintSchema.index({ status: 1, priority: 1, type: 1, "location.city": 1 });
 complaintSchema.index({ createdAt: -1 });
+complaintSchema.index({
+  "location.cityKey": 1,
+  visibility: 1,
+  createdAt: -1,
+  _id: -1,
+});
+complaintSchema.index({ status: 1, nextEscalationAt: 1, dueAt: 1 });
 
 // Automatically compute dueAt from SLA hours
 complaintSchema.pre("save", function () {

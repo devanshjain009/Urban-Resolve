@@ -1,32 +1,77 @@
-const express = require("express");
-const router = express.Router();
+// Mounted behind protect and requireRole("Admin").
+const router = require("express").Router();
 const User = require("../models/user.model");
-const { protect } = require("../middleware/auth");
-
-// ✅ Get all approved Builders/Staff (filtered by city & approvalStatus)
-router.get("/", protect, async (req, res) => {
+const { membership, exact } = require("../services/cities");
+const { roster } = require("../services/routing");
+router.get("/", async (req, res, next) => {
   try {
-    const { complaintType, city } = req.query;
-    let query = {
-      role: { $in: ["Builder", "Staff"] },
+    const city = req.user.city || req.query.city;
+    const staff = await User.find({
+      role: "Staff",
       approvalStatus: "APPROVED",
-    };
-
-    // City filtering
-    const targetCity =
-      city || (req.user.role === "Admin" ? req.user.city : null);
-    if (targetCity && targetCity.trim() !== "") {
-      query.city = targetCity.trim();
-    }
-
-    const staff = await User.find(query)
-      .collation({ locale: "en", strength: 2 })
-      .select("fullName profession city companyName categories");
-
-    res.status(200).json(staff);
-  } catch (error) {
-    res.status(500).json({ message: "Failed to load builders" });
+      isEmailVerified: true,
+      mfaEnabled: true,
+      level: { $exists: true },
+      ...(city ? { city: exact(city) } : {}),
+    })
+      .select("fullName profession department city ward level")
+      .sort({ department: 1, level: 1 });
+    res.json(staff);
+  } catch (err) {
+    next(err);
   }
 });
-
+router.get("/posts", (req, res) =>
+  res.json(roster(req.user.city || req.query.city || "default")),
+);
+router.post("/", async (req, res, next) => {
+  try {
+    const { fullName, email, department, level, ward, city } = req.body || {};
+    const home = membership(req.user.city || city);
+    const post =
+      home &&
+      roster(home.city).find(
+        (p) => p.department === department && p.level === level,
+      );
+    if (
+      !post ||
+      ![fullName, email].every(
+        (v) => typeof v === "string" && v.trim() && v.length <= 160,
+      ) ||
+      !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim()) ||
+      req.body.password !== undefined ||
+      (ward &&
+        (typeof ward !== "string" ||
+          ward.length > 100 ||
+          !home.ulb ||
+          department === "Executive"))
+    )
+      return res
+        .status(400)
+        .json({ message: "Check account, municipality, post and ward." });
+    if (
+      ward &&
+      !(await require("../services/cities").hasWard(home.ulb, ward.trim()))
+    )
+      return res
+        .status(400)
+        .json({ message: "Ward code is outside this municipality." });
+    const { invite } = require("../services/invitations");
+    const { emailAddress } = require("../services/challenges");
+    await invite(req.user, emailAddress(email), {
+      fullName: fullName.trim(),
+      city: home.city,
+      ward: ward ? ward.trim() : undefined,
+      ...post,
+    });
+    res.status(202).json({
+      message:
+        "Invitation sent. The officer will appear after authenticator setup.",
+    });
+  } catch (err) {
+    if (err.publicStatus)
+      return res.status(err.publicStatus).json({ message: err.message });
+    next(err);
+  }
+});
 module.exports = router;
