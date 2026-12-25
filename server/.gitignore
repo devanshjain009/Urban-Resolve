@@ -37,3 +37,9 @@ Thumbs.db
 # IDE files
 .vscode/
 .idea/
+
+# Local municipal boundary imports
+*.geojson
+
+# Local mailbox for development only
+.dev-mail/

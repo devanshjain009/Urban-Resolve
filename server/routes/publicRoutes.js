@@ -1,8 +1,35 @@
 const router = require("express").Router();
 const { Complaint } = require("../models/Complaint");
+const { cityList, suggestCity } = require("../services/cities");
+router.get("/cities", (req, res) =>
+  res.json(cityList(req.query.include === "places")),
+);
+router.post("/cities/detect", async (req, res, next) => {
+  const point = req.body?.coordinates;
+  if (
+    !Array.isArray(point) ||
+    point.length !== 2 ||
+    !point.every(Number.isFinite) ||
+    Math.abs(point[0]) > 180 ||
+    Math.abs(point[1]) > 90
+  )
+    return res.status(400).json({ message: "Invalid coordinates." });
+  try {
+    const suggestion = await suggestCity(point);
+    if (!suggestion)
+      return res.status(422).json({
+        message:
+          "We couldn’t determine your city. Type your home city in the field above.",
+      });
+    res.json(suggestion);
+  } catch (err) {
+    next(err);
+  }
+});
 router.get("/summary", async (req, res, next) => {
   try {
     const [summary] = await Complaint.aggregate([
+      { $match: { visibility: "PUBLIC" } },
       {
         $facet: {
           counts: [{ $group: { _id: "$status", count: { $sum: 1 } } }],
