@@ -43,4 +43,13 @@ jobs:
           VERCEL_ORG_ID: ${{ secrets.URBAN_VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.URBAN_VERCEL_PROJECT_ID }}
         run: |
-          "$RUNNER_TEMP/cli/node_modules/.bin/vercel" deploy --prod --yes --verify-path /login --verify-path /api/health
+          "$RUNNER_TEMP/cli/node_modules/.bin/vercel" deploy --prod --yes --verify-path /login
+      - name: Verify the API through Vercel
+        timeout-minutes: 4
+        run: |
+          # Render may need time to start after the free instance has been idle.
+          curl --fail --silent --show-error --max-time 45 --retry 8 \
+            --retry-delay 10 --retry-max-time 170 --retry-connrefused \
+            --output "$RUNNER_TEMP/health.json" \
+            https://urban-resolve-lovat.vercel.app/api/health
+          jq -e '.ready == true' "$RUNNER_TEMP/health.json"

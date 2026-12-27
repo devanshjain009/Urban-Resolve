@@ -1,4 +1,5 @@
 server/
+.github/
 *.md
 **/.env*
 **/node_modules/
