@@ -11,6 +11,7 @@ const mail = require("./mail");
 const { record } = require("./audit");
 const { membership, hasWard } = require("./cities");
 const { roster } = require("./routing");
+const { origin } = require("./origin");
 
 async function invite(admin, email, profile) {
   if (await User.exists({ email })) fail("Email already registered.", 409);
@@ -47,10 +48,6 @@ async function invite(admin, email, profile) {
       );
     throw err;
   }
-  const origin =
-    process.env.RENDER_EXTERNAL_URL ||
-    process.env.APP_ORIGIN ||
-    "http://localhost:5173";
   const link = new URL("/accept-invite#" + token, origin);
   try {
     await mail.deliver({

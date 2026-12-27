@@ -11,10 +11,7 @@ const { protect, requireRole } = require("./middleware/auth");
 const { scheduleSlaMonitoring } = require("./jobs/slaMonitor");
 const app = express();
 const server = http.createServer(app);
-const origin =
-  process.env.RENDER_EXTERNAL_URL ||
-  process.env.APP_ORIGIN ||
-  "http://localhost:5173";
+const { origin, redirectFrontend } = require("./services/origin");
 const io = initSocket(server, origin);
 app.disable("x-powered-by");
 if (process.env.RENDER) app.set("trust proxy", 1);
@@ -106,9 +103,14 @@ app.use("/api/staff", protect, requireRole("Admin"), require("./routes/staff"));
 app.use("/api/notifications", require("./routes/notifications"));
 app.get("/uploads/:kind/:id", protect, require("./middleware/files").download);
 app.use(["/api", "/uploads"], (_, res) => res.sendStatus(404));
-const dist = path.resolve(__dirname, "../client/dist");
-app.use(express.static(dist));
-app.get("*", (_, res) => res.sendFile(path.join(dist, "index.html")));
+if (redirectFrontend) {
+  // Keep old bookmarks working without redirecting API calls or downloads.
+  app.get("*", (req, res) => res.redirect(302, origin + req.originalUrl));
+} else {
+  const dist = path.resolve(__dirname, "../client/dist");
+  app.use(express.static(dist));
+  app.get("*", (_, res) => res.sendFile(path.join(dist, "index.html")));
+}
 app.use((err, req, res, next) => {
   if (res.headersSent) return next(err);
   const bad =

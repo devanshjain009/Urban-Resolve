@@ -1,7 +1,8 @@
 const nodemailer = require("nodemailer");
 const fs = require("node:fs/promises");
 const path = require("node:path");
-const { randomUUID } = require("node:crypto");
+const { randomUUID, createHmac } = require("node:crypto");
+const { origin } = require("./origin");
 
 function localMailbox() {
   return (
@@ -12,8 +13,28 @@ function localMailbox() {
 }
 function available() {
   return (
-    localMailbox() || Boolean(process.env.SMTP_HOST && process.env.MAIL_FROM)
+    localMailbox() ||
+    Boolean(process.env.MAIL_RELAY_KEY) ||
+    Boolean(process.env.SMTP_HOST && process.env.MAIL_FROM)
   );
+}
+async function relay(message) {
+  if (!origin.startsWith("https://")) throw Error("Mail relay requires HTTPS");
+  const body = JSON.stringify({ timestamp: Date.now(), message });
+  const signature = createHmac("sha256", process.env.MAIL_RELAY_KEY)
+    .update(body)
+    .digest("hex");
+  const response = await fetch(new URL("/api/mail", origin), {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Mail-Signature": signature,
+    },
+    body,
+    redirect: "error",
+    signal: AbortSignal.timeout(25000),
+  });
+  if (response.status !== 204) throw Error("Mail relay unavailable");
 }
 let transport;
 function smtpTransport() {
@@ -39,6 +60,7 @@ function smtpTransport() {
   return transport;
 }
 async function verifySMTP() {
+  if (process.env.MAIL_RELAY_KEY) return relay(null);
   return smtpTransport().verify();
 }
 async function deliver({ to, subject, text }) {
@@ -52,6 +74,7 @@ async function deliver({ to, subject, text }) {
     );
     return;
   }
+  if (process.env.MAIL_RELAY_KEY) return relay({ to, subject, text });
   await smtpTransport().sendMail({
     from: process.env.MAIL_FROM,
     to: { address: to, name: "" },

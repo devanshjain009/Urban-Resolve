@@ -9,6 +9,9 @@ process.env.JWT_SECRET = randomUUID();
 process.env.NODE_ENV = "test";
 process.env.GOOGLE_CLIENT_ID = "test-client";
 delete process.env.RENDER;
+const frontend = "https://urban.example.invalid";
+process.env.APP_ORIGIN = frontend + "/";
+process.env.RENDER_EXTERNAL_URL = "https://api.example.invalid";
 const { app, io } = require("../server");
 const User = require("../models/user.model");
 const { Complaint } = require("../models/Complaint");
@@ -43,6 +46,28 @@ test.after(async () => {
     await mongoose.connection.dropDatabase();
   await mongoose.disconnect();
   io.close();
+});
+test("split hosting redirects pages only and accepts writes from the configured frontend", async () => {
+  await request(app)
+    .get("/login?next=reports")
+    .expect(302)
+    .expect("Location", frontend + "/login?next=reports");
+  await request(app).get("/api/health").expect(200);
+  await request(app).get("/api/missing").expect(404);
+  await request(app).get("/uploads/complaints/private").expect(401);
+  await request(app)
+    .post(base + "logout")
+    .set("Origin", frontend)
+    .set("Sec-Fetch-Site", "same-origin")
+    .expect(204);
+  await request(app)
+    .post(base + "logout")
+    .set("Origin", process.env.RENDER_EXTERNAL_URL)
+    .expect(403);
+  await request(app)
+    .post(base + "logout")
+    .set("Sec-Fetch-Site", "cross-site")
+    .expect(403);
 });
 test("unverified accounts cannot access sessions, five guesses exhaust a code and expiry is immediate", async () => {
   const data = { ...account, email: "wait@example.invalid" };
@@ -228,6 +253,7 @@ test("admin sees only local events, repeated login failures flagged, expired inv
     level: 0,
   };
   await admin.post("/api/staff").send(invite).expect(202);
+  assert.ok(mailboxes.get(invite.email).includes(frontend + "/accept-invite#"));
   const token = mailboxes.get(invite.email).split("#")[1].split("\n")[0];
   await Challenge.updateOne(
     { email: invite.email },

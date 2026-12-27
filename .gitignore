@@ -1,4 +1,6 @@
 .env
+.vercel/
 **/.env
 node_modules/
 uploads/
+.env.local

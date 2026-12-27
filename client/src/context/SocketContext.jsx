@@ -9,7 +9,14 @@ export const SocketProvider = ({ children }) => {
 
   useEffect(() => {
     if (user) {
-      const newSocket = io({ withCredentials: true });
+      // Keep the session cookie on the frontend host through the HTTP rewrite.
+      const newSocket = io({
+        withCredentials: true,
+        ...(import.meta.env.MODE === "vercel" && {
+          transports: ["polling"],
+          addTrailingSlash: false,
+        }),
+      });
       setSocket(newSocket);
 
       return () => {

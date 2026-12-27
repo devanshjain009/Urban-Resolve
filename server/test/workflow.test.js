@@ -246,6 +246,14 @@ test(
     });
     t.after(() => member.close());
     await once(member, "connect");
+    const polling = client(url, {
+      transports: ["polling"],
+      reconnection: false,
+      extraHeaders: { Cookie: cookie, Origin: require("../services/origin").origin },
+    });
+    t.after(() => polling.close());
+    await once(polling, "connect");
+    const polled = once(polling, "newNotification");
     const received = once(member, "newNotification");
     await require("../controller/notification.controller").createNotification(
       response.body.user.id,
@@ -254,6 +262,7 @@ test(
     );
     const [note] = await received;
     assert.equal(note.message, "Report changed");
+    assert.deepEqual(await polled, [note]);
   },
 );
 test("private photo storage survives a separate login", async () => {

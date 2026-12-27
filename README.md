@@ -45,7 +45,7 @@ Open http://localhost:5173. The Vite proxy forwards the API, downloads and socke
 ## Authentication
 
 - **Test locally** with `NODE_ENV=development` and `MAIL_MODE=file`. After requesting a code or invitation, open the latest matching text file in `server/.dev-mail/`. These private, git-ignored files are never returned by the API. Anyone with file access can read the mail. Keep this mode on a private development computer and remove old messages after testing. The example runs the API on loopback.
-- **Send real email** with `MAIL_MODE=smtp`, `SMTP_HOST`, `SMTP_PORT` (587 with STARTTLS or 465 with TLS), `MAIL_FROM` and the credentials `SMTP_USER` and `SMTP_PASS` for your mail provider. Use a verified sender and a deployment that allows SMTP. Set `APP_ORIGIN` to the browser origin with no trailing slash. On Render, the service URL takes precedence. Invitation links use this address.
+- **Send real email** with `MAIL_MODE=smtp`, `SMTP_HOST`, `SMTP_PORT` (587 with STARTTLS or 465 with TLS), `MAIL_FROM` and the credentials `SMTP_USER` and `SMTP_PASS` for your mail provider. Use a verified sender and a deployment that allows SMTP, or configure the Vercel relay below. Invitation links use `APP_ORIGIN`, falling back to the Render service URL.
 - **Continue with Google** appears when `GOOGLE_CLIENT_ID` is set on the server. Create a [Google Identity Services web client](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid). Add each exact browser origin under Authorized JavaScript origins, including the development port. Restart the API. The server checks the ID token and browser nonce. New Gmail and Workspace users choose a home city. Other addresses use email verification. Google sign-in is for residents only. Existing password accounts stay separate and cannot be linked by email alone.
 - **Registration and recovery** use single-use six-digit codes with five attempts and five minutes of validity. Resend after 60 seconds. The data store enforces expiration even before MongoDB removes old records. New passwords must be at least 12 characters, contain uppercase and lowercase letters, a number and a symbol, and fit in 72 bytes. Password reset for verified password accounts invalidates old sessions and preserves the authenticator requirement. Google-only users recover through Google.
 - **Existing accounts** must sign in again. Unverified users need their existing password and inbox access to verify. Review accounts with inaccessible addresses manually through a trusted operator. The selected home city remains self-declared. Email confirmation cannot establish residency or guarantee one account per person.
@@ -66,9 +66,18 @@ npm audit --prefix client
 
 The suite covers empty data, resident registration, private and local public feeds, municipal staffing, role restrictions, complaint handling, duplicate support, CSV export, SLA escalation, authenticated sockets and attachment privacy.
 
-## Render
+## Vercel frontend and Render API
 
-Use one Node web service with the repository root as its working directory. Set `NODE_ENV=production`, the database URI, signing key, MFA key and SMTP settings in the service environment. Add the Google client ID to enable Google sign-in. Render provides the public origin and port. Use HTTPS and keep secrets out of client builds.
+The public site is [Urban Resolve](https://urban-resolve-lovat.vercel.app). The browser uses same-origin paths for the API, private downloads and Socket.IO polling. [Vercel rewrites](client/vercel.json) forward these requests to [Render](https://urban-resolve-rdzz.onrender.com/api/health). The host-only session cookie stays on the frontend domain. Users visiting an old page on Render are redirected to the same path on Vercel.
+
+- **Vercel** uses the `client` root directory, Vite, Node 24 and the build command in `client/vercel.json`. From the linked repository root, run `vercel deploy --prod` to publish changes. Keep the server folder excluded from uploads.
+- **Render** uses the repository root, builds with `cd server && npm ci --omit=dev`, starts with `cd server && npm start` and checks `/api/health`. Set `NODE_ENV=production`, `APP_ORIGIN=https://urban-resolve-lovat.vercel.app`, `MONGODB_URI`, `JWT_SECRET` and a separate stable `MFA_KEY`. Keep database, signing and MFA credentials on Render. If Google sign-in is enabled, authorize the exact Vercel origin.
+- **Email** uses a server-only [Vercel function](client/api/mail.js) because Render Free blocks standard SMTP ports. Set the same independently generated random `MAIL_RELAY_KEY` on Render and Vercel production. Store `SMTP_USER`, `SMTP_PASS` (Gmail app password) and `MAIL_FROM` as Vercel production secrets. Never prefix secrets with `VITE_`. Render signs each request. A signed check with a null message verifies SMTP without sending email.
+- **Verification** should include opening `/login` and `/transparency` directly on Vercel, checking `/api/health` on both hosts, and confirming a direct Render page redirects to Vercel. Set the frontend URL only after the Vercel deployment is ready.
+
+## Optional single-service Render setup
+
+Use one Node web service with the repository root as its working directory. Leave `APP_ORIGIN` and `MAIL_RELAY_KEY` unset. Set `NODE_ENV=production`, the database URI, signing key, MFA key and SMTP settings in the service environment. Add the Google client ID to enable Google sign-in. Render provides the public origin and port. Use HTTPS and keep secrets out of client builds.
 
 **Build command**
 
