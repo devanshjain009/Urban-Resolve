@@ -4,7 +4,7 @@ import { LogOut, Menu, X, ArrowUpRight } from "lucide-react";
 import { useUser, dashboard } from "../../context/shared";
 import Bell from "../NotificationBell";
 export default function Layout() {
-  const { user, logout } = useUser(),
+  const { user, logout, connection, retryConnection } = useUser(),
     { pathname } = useLocation();
   const [open, toggle] = useState(false),
     [error, setError] = useState("");
@@ -67,6 +67,17 @@ export default function Layout() {
           </button>
         </div>
       </header>
+      {connection === "connecting" && (
+        <p role="status" className="connection-note">
+          Connecting to city services… This can take a minute. We’ll retry automatically.
+        </p>
+      )}
+      {connection === "unavailable" && (
+        <div role="alert" className="connection-note">
+          City services are temporarily unavailable.
+          <button type="button" onClick={retryConnection}>Try again</button>
+        </div>
+      )}
       {error && <p role="alert">{error}</p>}
       <main
         key={pathname}

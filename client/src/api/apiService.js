@@ -57,8 +57,11 @@ export const apiService = {
     (await api.get("/complaints/feed", { params: { page } })).data,
   comment: async (id, text) =>
     (await api.post("/complaints/" + id + "/comments", { text })).data,
-  getCurrentUser: async () => {
-    const res = await api.get("/auth/session");
+  getCurrentUser: async (signal) => {
+    const res = await api.get("/auth/session", { signal, timeout: 15000 });
+    // A hosting provider's startup page can be HTML even with HTTP 200.
+    if (res.data !== null && !res.data?.role)
+      throw new Error("Session service is starting");
     return res.data;
   },
 

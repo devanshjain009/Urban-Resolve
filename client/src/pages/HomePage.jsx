@@ -20,7 +20,7 @@ import Skyline from "../components/Skyline";
 const CityMap = lazy(() => import("../MapComponent"));
 const pretty = (s) => s.replaceAll("_", " ").toLowerCase();
 export default function Home({ details = false }) {
-  const { user } = useUser();
+  const { user, loading } = useUser();
   const [data, setData] = useState(null),
     [busy, setBusy] = useState(true),
     [error, setError] = useState(false),
@@ -28,6 +28,7 @@ export default function Home({ details = false }) {
   const [filter, select] = useState("All"),
     [map, showMap] = useState(false);
   useEffect(() => {
+    if (loading) return;
     let active = true;
     async function load() {
       try {
@@ -48,7 +49,7 @@ export default function Home({ details = false }) {
       active = false;
       clearInterval(timer);
     };
-  }, [key]);
+  }, [key, loading]);
   const counts = data?.statusCounts || {};
   const closed = (counts.RESOLVED || 0) + (counts.COMPLETED || 0);
   const rows = (data?.recentComplaints || []).filter(

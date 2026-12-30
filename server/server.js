@@ -104,8 +104,16 @@ app.use("/api/notifications", require("./routes/notifications"));
 app.get("/uploads/:kind/:id", protect, require("./middleware/files").download);
 app.use(["/api", "/uploads"], (_, res) => res.sendStatus(404));
 if (redirectFrontend) {
-  // Keep old bookmarks working without redirecting API calls or downloads.
-  app.get("*", (req, res) => res.redirect(302, origin + req.originalUrl));
+  // Returning visitors can bypass a sleeping Render instance. Keep query
+  // strings and invitation links out of the browser's redirect cache.
+  app.get("*", (req, res) => {
+    if (req.originalUrl === "/") {
+      res.set("Cache-Control", "private, max-age=2592000");
+      return res.redirect(308, origin + "/");
+    }
+    res.set("Cache-Control", "no-store");
+    return res.redirect(302, origin + req.originalUrl);
+  });
 } else {
   const dist = path.resolve(__dirname, "../client/dist");
   app.use(express.static(dist));

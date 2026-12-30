@@ -49,8 +49,14 @@ test.after(async () => {
 });
 test("split hosting redirects pages only and accepts writes from the configured frontend", async () => {
   await request(app)
+    .get("/")
+    .expect(308)
+    .expect("Cache-Control", "private, max-age=2592000")
+    .expect("Location", frontend + "/");
+  await request(app)
     .get("/login?next=reports")
     .expect(302)
+    .expect("Cache-Control", "no-store")
     .expect("Location", frontend + "/login?next=reports");
   await request(app).get("/api/health").expect(200);
   await request(app).get("/api/missing").expect(404);

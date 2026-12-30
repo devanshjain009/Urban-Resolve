@@ -560,6 +560,21 @@ label,
 .workspace details p {
   padding: 8px 0;
 }
+.connection-note {
+  margin-top: 16px;
+  padding: 12px 16px;
+  border: var(--line);
+  border-radius: 14px;
+  background: #102342;
+  font-size: 0.9rem;
+  text-align: center;
+}
+.connection-note button {
+  margin-left: 12px;
+  color: var(--aqua);
+  font-weight: 700;
+  text-decoration: underline;
+}
 .boot {
   padding: 15vh;
   text-align: center;

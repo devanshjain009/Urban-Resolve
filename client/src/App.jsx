@@ -10,10 +10,10 @@ const Citizen = lazy(() => import("./pages/dashboard/CitizenDashboard"));
 const Staff = lazy(() => import("./pages/dashboard/StaffDashboard"));
 const Admin = lazy(() => import("./pages/dashboard/AdminDashboard"));
 export default function App() {
-  const { user } = useUser(),
+  const { user, loading } = useUser(),
     location = useLocation();
   const guard = (roles, view) =>
-    !user ? (
+    loading ? null : !user ? (
       <Navigate to="/login" state={{ from: location.pathname }} replace />
     ) : roles.includes(user.role) ? (
       view
@@ -31,7 +31,7 @@ export default function App() {
             <Route
               path="dashboard"
               element={
-                <Navigate to={user ? dashboard(user.role) : "/login"} replace />
+                loading ? null : <Navigate to={user ? dashboard(user.role) : "/login"} replace />
               }
             />
             <Route

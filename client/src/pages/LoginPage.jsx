@@ -107,7 +107,7 @@ function Password({ create }) {
   );
 }
 export default function AuthPage({ initial }) {
-  const { authenticate } = useUser(),
+  const { authenticate, loading } = useUser(),
     go = useNavigate(),
     { state, hash } = useLocation();
   const [step, setStep] = useState(initial),
@@ -127,6 +127,7 @@ export default function AuthPage({ initial }) {
     if (initial === "invite" && hash) go("/accept-invite", { replace: true });
   }, [initial, hash, go]);
   useEffect(() => {
+    if (loading) return;
     const controller = new AbortController();
     apiService
       .authOptions(controller.signal)
@@ -137,7 +138,7 @@ export default function AuthPage({ initial }) {
     return () => {
       controller.abort();
     };
-  }, []);
+  }, [loading]);
   useEffect(() => {
     if (wait <= 0) return;
     const timeout = setTimeout(() => setWait(wait - 1), 1000);
@@ -145,7 +146,7 @@ export default function AuthPage({ initial }) {
   }, [wait]);
 
   async function run(endpoint, payload) {
-    if (busy) return;
+    if (busy || loading) return;
     setBusy(true);
     setError("");
     setNotice("");
@@ -328,8 +329,8 @@ export default function AuthPage({ initial }) {
         </Link>
       )}
       {error && <p role="alert">{error}</p>}
-      <button className="primary" disabled={busy}>
-        {busy ? "Please wait…" : label} <ArrowRight size={17} />
+      <button className="primary" disabled={busy || loading}>
+        {busy ? "Please wait…" : loading ? "Connecting…" : label} <ArrowRight size={17} />
       </button>
       {start ? (
         <>
